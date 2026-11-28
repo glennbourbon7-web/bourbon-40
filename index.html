@@ -437,7 +437,8 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
         isEmployee: () => { const s = lsGet(SK, null), u = s && users()[s]; return !!(u && u.emp); },
         employees: () => { const u = users(); return Object.keys(u).filter(k => u[k] && u[k].emp); },
         users: () => Object.keys(users()),
-        setEmployee: (un, on) => { const u = users()[un]; if (!u)
+        setEmployee: (un, on) => { if (!auth.isEmployee())
+            throw Error('Employees only.'); const u = users()[un]; if (!u)
             throw Error('No account with that username.'); if (!on && un === 'glennbourbon')
             throw Error('GlennBourbon always keeps employee access.'); docRef('users/' + un).update({ emp: !!on }); },
         signOut: () => { try {
@@ -527,7 +528,7 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
 };
 (function () {
     /* ================= CONSTANTS ================= */
-    const BUILD = '1795899557';
+    const BUILD = '1795899830';
     const START = 0, WDLIM = 50000, SHARECAP = 450000, CASHCAP = 20000000, DAY = 864e5;
     const TF = { '1D': [DAY, 96], '5D': [5 * DAY, 110], '1M': [30 * DAY, 120], '1Y': [365 * DAY, 150] };
     const TFL = { '1D': '1 Day', '5D': '5 Day', '1M': '1 Month', '1Y': '1 Year' };
@@ -940,6 +941,8 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
     /* ================= ROUTER / RENDER ================= */
     const route = () => (location.hash || '#home').slice(1);
     function render() {
+        if (S.outdated)
+            return;
         const r = route(), tab = r.startsWith('s-') || r.startsWith('f-') ? 'markets' : ['corporate', 'ledger', 'how', 'meetings', 'funding', 'staff', 'get-app'].includes(r) ? 'more' : r;
         document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.n === tab));
         const a = me();
@@ -964,7 +967,7 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
             app.innerHTML = terms();
             return;
         }
-        if (S.uid && a && !(a.tos && a.tos.v >= TOSV)) {
+        if (S.uid && a && !a.tos) {
             app.innerHTML = tosGate();
             return;
         }
@@ -1113,11 +1116,11 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
   ${sec('IPOs', ['File with any valuation. IPO price = valuation ÷ shares. An employee must approve it.', 'Investors can request shares before it opens. Those requests push the opening price up from the IPO price.', 'If it’s oversubscribed, everyone gets the same share of their request and the rest is refunded.'])}
   ${sec('Betting boards', ['Boards need employee approval. No slurs or vulgar wording anywhere on the site.', 'Winners split 75% of the pot by how much they bet. The board’s creator gets 25%.', 'If nobody picked the winner, or the board is voided, everyone is refunded.'])}
   ${sec('Welcome bonus', ['The first 10 new members from November 27 get $25,000. Load $5,000 within 15 days to keep it.'])}
-  ${sec('Fair play', ['Exploiting bugs, using extra accounts or editing balances outside the site is cheating. Ānanda can reverse it, and every correction is shown in the activity log.', 'Everyone can see trades, top shareholders and the activity log. Employees can see all accounts, requests and the sign-in log.', 'If these rules change, you’ll be asked to agree again.'])}`;
+  ${sec('Fair play', ['Exploiting bugs, using extra accounts or editing balances outside the site is cheating. Ānanda can reverse it, and every correction is shown in the activity log.', 'Everyone can see trades, top shareholders and the activity log. Employees can see all accounts, requests and the sign-in log.', 'If these rules change, the updated version is posted here.'])}`;
     }
     function terms() { return `<p style="margin:0 0 10px"><a href="#${S.uid ? 'more' : 'home'}" style="text-decoration:none">‹ Back<\/a><\/p><section class="card pad terms"><h1>Terms of Service<\/h1>${termsBody()}<\/section>`; }
     function tosGate() {
-        return `<section class="card pad terms" style="max-width:760px;margin:0 auto"><h1>Updated Terms of Service<\/h1><p><b>Please read the new terms. They explain every cap, limit and calculation on Ānanda Capital.<\/b><\/p>${termsBody()}
+        return `<section class="card pad terms" style="max-width:760px;margin:0 auto"><h1>Terms of Service<\/h1><p><b>Please read and agree once. These explain every cap, limit and calculation on Ānanda Capital.<\/b><\/p>${termsBody()}
   <label style="display:flex;gap:10px;align-items:flex-start;margin:20px 0 12px"><input type="checkbox" id="tosok" style="width:22px;height:22px;flex:none"><span>I have read and agree to the Terms of Service.<\/span><\/label>
   <button class="pri" data-act="tos-accept" style="width:100%">Agree and continue<\/button><div class="msg" id="tosmsg"><\/div><\/section>`;
     }
@@ -2471,7 +2474,9 @@ No<\/textarea><\/label>
         const ipoRow = i => { const R = Object.values(i.subs || {}).reduce((s, v) => s + (v.q || 0), 0), rev = i.status === 'review'; return `<div class="li" style="cursor:default;flex-wrap:wrap"><span class="tk">${esc(i.ticker)}<\/span><span class="grow" style="min-width:170px"><b>${esc(i.name)} · ${$(i.price)}/sh${rev ? ' <span class="pill rd">needs approval<\/span>' : ''}<\/b><small>Filed by ${esc(name(i.owner))} · valued ${big(i.price * i.shares)} · ${rev ? 'selling ' + cnt(i.offered) + ' shares' : cnt(R) + ' of ' + cnt(i.offered) + ' requested · ' + (now > i.closes ? 'window closed' : 'closes ' + esc(when(i.closes)))}<\/small><\/span><button type="button" class="sm-b" data-act="details" data-k="ipo" data-id="${esc(i.ticker)}">Details<\/button>${rev ? `<button class="sm-b ok" data-act="ipo-approve" data-t="${esc(i.ticker)}">Approve<\/button><button class="sm-b" data-act="ipo-reject" data-t="${esc(i.ticker)}">Reject<\/button>` : `<button class="sm-b ok" data-act="ipo-launch" data-t="${esc(i.ticker)}">List now<\/button><button class="sm-b" data-act="ipo-cancel" data-t="${esc(i.ticker)}">Withdraw<\/button>`}<\/div>`; };
         const betRow = b => { const p = pools(b), pot = p.reduce((x, y) => x + y, 0), rev = b.status === 'review'; return `<div class="li" style="cursor:default;display:grid;gap:8px"><span class="grow"><b>${esc(b.title)}${rev ? ' <span class="pill rd">needs approval<\/span>' : ''}<\/b><small>Filed by ${esc(name(b.owner))} · ${b.outcomes.map(o => esc(o)).join(' / ')}${rev ? '' : ' · pot ' + $(pot) + ' · ' + (now > b.closes ? 'closed' : 'closes ' + esc(when(b.closes)))}<\/small><\/span><div class="qq"><button type="button" class="sm-b" data-act="details" data-k="bet" data-id="${esc(b.id)}">Details<\/button>${rev ? `<button class="sm-b ok" data-act="bet-approve" data-id="${esc(b.id)}">Approve<\/button><button class="sm-b" data-act="bet-remove" data-id="${esc(b.id)}">Reject<\/button>` : b.outcomes.map((o, i) => `<button class="sm-b ok" data-act="bet-resolve" data-id="${esc(b.id)}" data-o="${i}">${esc(o)} won<\/button>`).join('') + `<button class="sm-b" data-act="bet-void" data-id="${esc(b.id)}">Void<\/button><button class="sm-b sell" data-act="bet-remove" data-id="${esc(b.id)}">Remove<\/button>`}<\/div><div class="msg" id="bm_${esc(b.id)}"><\/div><\/div>`; };
         const sec = (t, n, body) => `<section class="card"><div class="ch-h"><h2>${t}<\/h2><span class="pill ${n ? 'bl' : ''}">${n} waiting<\/span><\/div>${body}<\/section>`;
-        return `<div class="stackc"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h1>Employee dashboard<\/h1><span class="pill gr">Signed in as ${esc(name(S.uid))}<\/span><\/div>
+        const rogue = Object.values(S.companies).filter(c => c.pending);
+        const rogueCard = rogue.length ? `<section class="card" style="border:1px solid #ff453a"><div class="ch-h"><h2 style="color:#ff453a">⚠️ Listed without approval (${rogue.length})<\/h2><span class="note">Hidden from members until you approve<\/span><\/div><div class="list">${rogue.map(c => `<div class="li" style="cursor:default;flex-wrap:wrap"><span class="tk">${esc(c.ticker)}<\/span><span class="grow" style="min-width:170px"><b>${esc(c.name || '')}<\/b><small>Owner: ${esc(name(c.owner))} · ${holders(c.ticker)} holders · ${esc(c.about || '')}<\/small><\/span><button class="sm-b" data-act="co-approve" data-t="${esc(c.ticker)}">Approve<\/button> <button class="sm-b" data-act="delist" data-t="${esc(c.ticker)}">Delist<\/button><\/div>`).join('')}<\/div><\/section>` : '';
+        return `<div class="stackc">${rogueCard}<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h1>Employee dashboard<\/h1><span class="pill gr">Signed in as ${esc(name(S.uid))}<\/span><\/div>
   ${inbox()}
   ${promoAccts().length ? `<section class="card"><div class="ch-h"><h2>Welcome bonus<\/h2><span class="note">${promoAccts().length} of ${PROMO_SLOTS} spots used<\/span><\/div><div class="list">${promoAccts().sort((x, y) => (x[1].promo.start || 0) - (y[1].promo.start || 0)).map(([id, a]) => { const p = a.promo, l = p.status === 'active' ? promoLoaded(id, p) : 0; return `<div class="li" style="cursor:default"><span class="grow"><b>${esc(name(id))}<\/b><small>@${esc(String(id).replace(/^u:/, ''))} · ${p.status === 'active' ? `loaded ${$(l)} of $5,000 · <span data-countdown="${p.deadline}">${leftTxt(p.deadline - Date.now())}<\/span> left` : p.status === 'kept' ? 'loaded $5,000 · bonus kept' : 'deadline passed · ' + $(p.taken || 0) + ' taken back'}<\/small><\/span><span class="pill ${p.status === 'kept' ? 'gr' : p.status === 'expired' ? 'rd' : 'bl'}">${p.status === 'active' ? 'on the clock' : p.status}<\/span><\/div>`; }).join('')}<\/div><\/section>` : ''}
   <section class="card"><div class="stats"><div><b>${deps.length}<\/b><span>Deposit requests<\/span><\/div><div><b>${S.wds.filter(w => w.status === 'pending').length}<\/b><span>Withdrawals<\/span><\/div><div><b>${sales.length}<\/b><span>Sale requests<\/span><\/div><div><b>${ipo.length}<\/b><span>Open IPOs<\/span><\/div><div><b>${toSettle.length}<\/b><span>Boards to review or settle<\/span><\/div><div><b>${accts.length}<\/b><span>Investor accounts<\/span><\/div><div><b>${big(cashAll)}<\/b><span>Cash on platform<\/span><\/div><\/div><\/section>
@@ -2628,6 +2633,25 @@ No<\/textarea><\/label>
         });
     }
     const refund = (uid, amt) => amt > 0 ? addCash(uid, amt) : Promise.resolve(0);
+    /* ---------- SAFETY: clean everything members wrote before it reaches the screen ---------- */
+    const LINKRE = /(https?:\/\/|www\.)\S+|\b[a-z0-9-]+\.(com|net|org|io|gg|co|xyz|ly|me|app|link|site|info|biz|ru|tk|us)\b\S*/gi;
+    const cleanTxt = v => typeof v === 'string' ? v.replace(/<[^>]*>/g, '').replace(/[<>]/g, '').replace(LINKRE, '[link removed]').slice(0, 600) : v;
+    function cleanObj(o, keys) { if (!o || typeof o !== 'object')
+        return o; for (const k of keys)
+        if (typeof o[k] === 'string')
+            o[k] = cleanTxt(o[k]); if (Array.isArray(o.outcomes))
+        o.outcomes = o.outcomes.map(cleanTxt); return o; }
+    const TXT = ['name', 'about', 'sector', 'repName', 'title', 'desc', 'label', 'via', 'why', 'note'];
+    /* a company only shows to members once an employee has approved it */
+    const approvedCo = (T, c, ip) => T === 'GNS' || !!(c && (c.approvedBy || c.ok)) || !!(ip && ip.approvedBy && ip.status === 'listed');
+    function applyCos() { const o = {}; for (const [T, c] of Object.entries(S.allCos || {})) {
+        if (!/^[A-Z]{1,5}$/.test(T) || c.ticker !== T)
+            continue;
+        const ok = approvedCo(T, c, S.ipos[T]);
+        c.pending = !ok;
+        if (ok || S.isOwner)
+            o[T] = c;
+    } S.companies = o; }
     /* ================= WRITES ================= */
     S.msgs = {};
     const paint = (id, m) => { const el = document.getElementById(id); if (el) {
@@ -2650,6 +2674,8 @@ No<\/textarea><\/label>
             if (!cs.exists)
                 throw Error('That stock is no longer listed.');
             const c = cs.data();
+            if (!approvedCo(T, c, (yield S.db.doc('ipos/' + T).fetch()).data()))
+                throw Error(`${T} hasn't been approved by Ānanda and can't be traded.`);
             if (c.rep && side === 'SELL' && !rep)
                 throw Error(`Sales of ${T} need a representative meeting.`);
             const acc = S.db.doc('accounts/' + uid), as = yield acc.fetch();
@@ -2993,7 +3019,7 @@ No<\/textarea><\/label>
                     sold += alloc;
                 }
                 const open = r2(ipoOpen(ip, R)), now = Date.now();
-                yield S.db.doc('companies/' + T).set({ ticker: T, name: ip.name, sector: ip.sector, about: ip.about || '', price: open, hist: [[now, open]], t0: now, since: now, shares: ip.shares, vf: ip.price * ip.shares < 1e9 ? 2 : 1, owner: ip.owner, dow: false, rep: !!ip.rep, repName: ip.repName || '', vol: sold, ipo: ip.price, created: now });
+                yield S.db.doc('companies/' + T).set({ ticker: T, name: ip.name, sector: ip.sector, about: ip.about || '', price: open, hist: [[now, open]], t0: now, since: now, shares: ip.shares, vf: ip.price * ip.shares < 1e9 ? 2 : 1, owner: ip.owner, approvedBy: ip.approvedBy || S.uid, listedBy: S.uid, dow: false, rep: !!ip.rep, repName: ip.repName || '', vol: sold, ipo: ip.price, created: now });
                 yield ref.update({ status: 'listed', listed: now, openPx: open, sold, demand: R });
                 yield log({ kind: 'IPO', via: 'Listed', ticker: T, qty: sold, price: ip.price, after: open });
                 location.hash = 's-' + T.toLowerCase();
@@ -3112,6 +3138,10 @@ No<\/textarea><\/label>
         /* money actions run one at a time on this phone, and a button can't fire twice */
         yield queue(() => __awaiter(this, void 0, void 0, function* () {
             try {
+                if (act === 'co-approve' && S.isOwner) {
+                    yield S.db.doc('companies/' + b.dataset.t).update({ approvedBy: S.uid, ok: true });
+                    yield log({ kind: 'IPO', ticker: b.dataset.t, via: 'Listing approved by ' + name(S.uid) });
+                }
                 if (act === 'tos-accept') {
                     const ck = document.getElementById('tosok');
                     if (!ck || !ck.checked) {
@@ -3280,6 +3310,16 @@ No<\/textarea><\/label>
     } setTimeout(staffAlerts, 50); if (route().startsWith('s-'))
         S.ot = S.ot; render(); scrollTo(0, 0); });
     /* ---------- UPDATES: tell people (and the home-screen app) when a newer version is live ---------- */
+    /* any copy of the site older than the newest one an employee has opened is locked until it reloads */
+    function minBuildWatch() { try {
+        S.db.doc('meta/minbuild').onSnapshot(d => { const m = d && d.exists ? +(d.data() || {}).b || 0 : 0; if (m > +BUILD) {
+            S.outdated = true;
+            document.body.innerHTML = '<div style="padding:60px 24px;text-align:center;font-family:-apple-system,sans-serif;color:#fff;background:#000;min-height:100vh"><h2>Update required<\/h2><p style="color:#8e8e93">A newer version of Ānanda Capital is out.<\/p><button onclick="location.replace(location.pathname+\'?v=\'+Date.now()+location.hash)" style="padding:14px 28px;border-radius:12px;border:0;font-weight:700;font-size:16px">Update now<\/button><\/div>';
+        }
+        else if (S.isOwner && m < +BUILD)
+            S.db.doc('meta/minbuild').set({ b: +BUILD, t: Date.now() }); });
+    }
+    catch (e) { } }
     function checkUpdate() {
         try {
             fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(v => {
@@ -3378,20 +3418,21 @@ No<\/textarea><\/label>
         }
         const timer = setTimeout(() => { S.stale = true; S.loaded = true; render(); }, 10000);
         const fail = () => { clearTimeout(timer); S.loaded = true; S.stale = true; render(); };
+        minBuildWatch();
         db.collection('companies').onSnapshot(s => { const o = {}; s.docs.forEach(d => { const v = d.data(); if (v && v.ticker && typeof v.price === 'number' && v.shares > 0)
-            o[d.id] = v; }); S.companies = o; if (!s.metadata.fromCache) {
+            o[d.id] = cleanObj(v, TXT); }); S.allCos = o; applyCos(); if (!s.metadata.fromCache) {
             clearTimeout(timer);
             S.stale = false;
         } S.loaded = true; soon(); }, fail);
-        db.collection('accounts').onSnapshot(s => { const o = {}; s.docs.forEach(d => o[d.id] = d.data()); S.accounts = o; soon(); }, fail);
-        db.collection('ledger').orderBy('t', 'desc').limit(300).onSnapshot(s => { S.ledger = s.docs.map(d => d.data()); soon(); }, fail);
+        db.collection('accounts').onSnapshot(s => { const o = {}; s.docs.forEach(d => o[d.id] = cleanObj(d.data(), TXT)); S.accounts = o; soon(); }, fail);
+        db.collection('ledger').orderBy('t', 'desc').limit(300).onSnapshot(s => { S.ledger = s.docs.map(d => cleanObj(d.data(), TXT)); soon(); }, fail);
         db.collection('orders').orderBy('t', 'desc').limit(400).onSnapshot(s => { S.orders = s.docs.map(d => (Object.assign(Object.assign({}, d.data()), { id: d.id }))); soon(); }, fail);
         db.collection('users').onSnapshot(s => { const o = {}; s.docs.forEach(d => { o[d.id] = d.data(); }); S.users = o; soon(); }, fail);
         db.collection('logins').orderBy('t', 'desc').limit(200).onSnapshot(s => { S.logins = s.docs.map(d => d.data()); soon(); }, fail);
         db.collection('withdrawals').orderBy('t', 'desc').limit(300).onSnapshot(s => { S.wds = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); soon(); }, fail);
         db.collection('deposits').orderBy('t', 'desc').limit(300).onSnapshot(s => { S.deps = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); soon(); }, fail);
-        db.collection('bets').onSnapshot(s => { const o = {}; s.docs.forEach(d => o[d.id] = Object.assign({}, d.data(), { id: d.id })); S.bets = o; soon(); }, fail);
-        db.collection('ipos').onSnapshot(s => { const o = {}; s.docs.forEach(d => o[d.id] = d.data()); S.ipos = o; soon(); }, fail);
+        db.collection('bets').onSnapshot(s => { const o = {}; s.docs.forEach(d => o[d.id] = cleanObj(Object.assign({}, d.data(), { id: d.id }), TXT)); S.bets = o; soon(); }, fail);
+        db.collection('ipos').onSnapshot(s => { const o = {}; s.docs.forEach(d => o[d.id] = cleanObj(d.data(), TXT)); S.ipos = o; applyCos(); soon(); }, fail);
         db.collection('requests').orderBy('t', 'desc').limit(300).onSnapshot(s => { S.reqs = s.docs.map(d => (Object.assign(Object.assign({}, d.data()), { id: d.id }))); soon(); }, fail);
     }))();
     render();
