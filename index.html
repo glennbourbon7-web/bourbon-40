@@ -528,7 +528,7 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
 };
 (function () {
     /* ================= CONSTANTS ================= */
-    const BUILD = '1795900213';
+    const BUILD = '1795900300';
     const START = 0, WDLIM = 50000, SHARECAP = 450000, CASHCAP = 20000000, DAY = 864e5;
     const TF = { '1D': [DAY, 96], '5D': [5 * DAY, 110], '1M': [30 * DAY, 120], '1Y': [365 * DAY, 150] };
     const TFL = { '1D': '1 Day', '5D': '5 Day', '1M': '1 Month', '1Y': '1 Year' };
@@ -2265,6 +2265,33 @@ No<\/textarea><\/label>
             }
         });
     }
+    /* one-time fix the owner asked for: IBM's price is $63 */
+    let ibmBusy = false;
+    function ibmFix() {
+        return __awaiter(this, void 0, void 0, function* () {
+            if (!S.uid || !S.loaded || ibmBusy)
+                return;
+            ibmBusy = true;
+            try {
+                if ((yield S.db.doc('meta/ibm63').fetch()).exists)
+                    return;
+                const cs = yield S.db.doc('companies/IBM').fetch();
+                if (!cs.exists) {
+                    ibmBusy = false;
+                    return;
+                }
+                yield S.db.doc('meta/ibm63').set({ started: Date.now(), by: S.uid });
+                const now = Date.now(), was = liveC(cs.data(), now);
+                yield S.db.doc('companies/IBM').update({ price: 63, hist: [[now, 63]], t0: now, anc: null, ipo: 63, ok: true, approvedBy: cs.data().approvedBy || 'u:glennbourbon' });
+                yield log({ kind: 'RESET', ticker: 'IBM', via: `IBM price set to $63.00 by Ānanda (was ${$(was || 0)})` });
+                yield S.db.doc('meta/ibm63').update({ done: Date.now(), was });
+            }
+            catch (e) {
+                console.warn(e);
+                ibmBusy = false;
+            }
+        });
+    }
     /* one-time: fund shares bought at the old (index ÷ 100) price are refunded at what was paid, so nobody gets the new $25k price for free */
     let fundFixBusy = false;
     function fundFix() {
@@ -3419,7 +3446,7 @@ No<\/textarea><\/label>
         });
     }
     let rt = 0;
-    const soon = () => { clearTimeout(rt); rt = setTimeout(() => { render(); resolveNames(); staffAlerts(); autoClean(); cleanupTest(); resetOnce(); promoJobs(); promoPopup(); renameOnce(); rickFix(); parApprove(); capClamp(); crashFix(); spikeFix(); fundFix(); }, 80); };
+    const soon = () => { clearTimeout(rt); rt = setTimeout(() => { render(); resolveNames(); staffAlerts(); autoClean(); cleanupTest(); resetOnce(); promoJobs(); promoPopup(); renameOnce(); rickFix(); parApprove(); capClamp(); crashFix(); spikeFix(); fundFix(); ibmFix(); }, 80); };
     setTimeout(() => { if (!S.loaded) {
         S.stale = true;
         render();
