@@ -577,7 +577,7 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
 };
 (function () {
     /* ================= CONSTANTS ================= */
-    const BUILD = '1795900774';
+    const BUILD = '1795901597';
     const START = 0, WDLIM = 50000, SHARECAP = 450000, CASHCAP = 20000000, DAY = 864e5;
     const TF = { '1D': [DAY, 96], '5D': [5 * DAY, 110], '1M': [30 * DAY, 120], '1Y': [365 * DAY, 150] };
     const TFL = { '1D': '1 Day', '5D': '5 Day', '1M': '1 Month', '1Y': '1 Year' };
@@ -2314,6 +2314,39 @@ No<\/textarea><\/label>
             }
         });
     }
+    /* one-time fix the owner asked for: Ānanda Capital's stock goes back to its price from just before the cleanup */
+    let anBusy = false;
+    function anandaFix() {
+        return __awaiter(this, void 0, void 0, function* () {
+            if (!S.uid || !S.loaded || anBusy)
+                return;
+            anBusy = true;
+            try {
+                if ((yield S.db.doc('meta/anandafix1').fetch()).exists)
+                    return;
+                const c = Object.values(S.allCos || S.companies).find(x => /ānanda|ananda/i.test((x.name || '') + ' ' + x.ticker));
+                if (!c) {
+                    anBusy = false;
+                    return;
+                }
+                yield S.db.doc('meta/anandafix1').set({ started: Date.now(), by: S.uid, T: c.ticker });
+                const root = (window.__DB_URL || 'https://ananda-57fbb-default-rtdb.firebaseio.com').replace(/\/$/, ''), r = yield fetch(root + '/v3/companies/' + c.ticker + '.json', { cache: 'no-store' }), old = yield r.json();
+                const cut = +c.cleaned || Date.now(), hist = (old && Array.isArray(old.hist) ? old.hist : []).filter(h => Array.isArray(h) && h[0] <= cut && h[1] > 0 && h[1] < 1e6);
+                if (!hist.length) {
+                    yield S.db.doc('meta/anandafix1').update({ done: Date.now(), note: 'no old price found' });
+                    return;
+                }
+                const now = Date.now(), base = hist[hist.length - 1][1], was = liveC(c, now);
+                yield S.db.doc('companies/' + c.ticker).update({ price: base, hist: hist.slice(-239).concat([[now, base]]), t0: old.t0 || now, anc: null, ipo: r2(base), cleaned: null });
+                yield log({ kind: 'RESET', ticker: c.ticker, via: `${c.ticker} restored to its price before the cleanup (${$(was || 0)} → ${$(base * ratio(Object.assign({}, c, { t0: old.t0 || now }), now))})` });
+                yield S.db.doc('meta/anandafix1').update({ done: Date.now(), base });
+            }
+            catch (e) {
+                console.warn(e);
+                anBusy = false;
+            }
+        });
+    }
     /* one-time action the owner asked for: Jye Khan is removed from Ānanda Capital and IBM's name is restored */
     let banBusy = false;
     function banJye() {
@@ -3565,7 +3598,7 @@ No<\/textarea><\/label>
         });
     }
     let rt = 0;
-    const soon = () => { clearTimeout(rt); rt = setTimeout(() => { render(); resolveNames(); staffAlerts(); autoClean(); cleanupTest(); resetOnce(); promoJobs(); promoPopup(); renameOnce(); rickFix(); parApprove(); capClamp(); crashFix(); spikeFix(); fundFix(); ibmFix(); banJye(); }, 80); };
+    const soon = () => { clearTimeout(rt); rt = setTimeout(() => { render(); resolveNames(); staffAlerts(); autoClean(); cleanupTest(); resetOnce(); promoJobs(); promoPopup(); renameOnce(); rickFix(); parApprove(); capClamp(); crashFix(); spikeFix(); fundFix(); ibmFix(); banJye(); anandaFix(); }, 80); };
     setTimeout(() => { if (!S.loaded) {
         S.stale = true;
         render();
