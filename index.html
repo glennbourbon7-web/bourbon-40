@@ -527,7 +527,7 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
 };
 (function () {
     /* ================= CONSTANTS ================= */
-    const BUILD = '1795899373';
+    const BUILD = '1795899557';
     const START = 0, WDLIM = 50000, SHARECAP = 450000, CASHCAP = 20000000, DAY = 864e5;
     const TF = { '1D': [DAY, 96], '5D': [5 * DAY, 110], '1M': [30 * DAY, 120], '1Y': [365 * DAY, 150] };
     const TFL = { '1D': '1 Day', '5D': '5 Day', '1M': '1 Month', '1Y': '1 Year' };
@@ -607,13 +607,24 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
        so many small orders add up to exactly the same move as one big order */
     function impactParts(c, qty, sell, uid, minX) {
         const S0 = c.shares, Q = Math.min(ownedShares(c.ticker), S0), h = Object.entries(S.accounts).filter(([id, a]) => id !== uid && ((a.holdings && a.holdings[c.ticker] && a.holdings[c.ticker].q) || 0) > 0).length, depth = 1 / (1 + 0.1 * h), frac = qty / S0;
-        const F = n => Math.log(1 + SHRINK * Math.max(0, n) / S0) / SHRINK, area = sell ? F(Q) - F(Q - qty) : F(Q + qty) - F(Q), x = Math.max(area * depth, sell && minX > 0 ? minX : 0);
+        const F = n => Math.log(1 + SHRINK * Math.max(0, n) / S0) / SHRINK, area = sell ? F(Q) - F(Q - qty) : F(Q + qty) - F(Q), x = Math.max(Math.min(area * depth, sell ? -Math.log(1 - MAXMOVE) : Math.log(1 + MAXMOVE)), sell && minX > 0 ? minX : 0);
         /* every share is filled at the price it actually moves through, so the order pays (or gets) the average */
         const avg = x < 1e-9 ? 1 : sell ? (1 - Math.exp(-x)) / x : (Math.exp(x) - 1) / x;
         return { frac, h, depth, x, avg, owned: Q / S0, shrink: 1 / (1 + SHRINK * Q / S0), m: sell ? 1 - Math.exp(-x) : Math.exp(x) - 1 };
     }
     /* CRASH LIMIT: sales can't push a stock more than 20% below where it was 24 hours ago, or below half its listing price */
-    const DAYDROP = .20, FLOORPCT = .50;
+    const DAYDROP = .20, FLOORPCT = .50, DAYRISE = .20, MAXMOVE = .05;
+    /* LIMIT UP: buys can't push a stock more than 20% above where it was 24 hours ago */
+    function ceilPx(c, now = Date.now()) { const ago = liveC(c, now - DAY), start = ago == null ? refPx(c) * ratio(c, now) : ago; return start * (1 + DAYRISE); }
+    /* most shares that can be bought right now without breaking the limit */
+    function maxBuy(c, uid, now = Date.now()) { const p = liveC(c, now), cl = ceilPx(c, now); if (!(p < cl))
+        return 0; let lo = 0, hi = Math.max(0, c.shares - ownedShares(c.ticker)); while (lo < hi) {
+        const m = Math.ceil((lo + hi) / 2), ip = impactParts(c, m, false, uid);
+        if (p * (1 + ip.m) <= cl)
+            lo = m;
+        else
+            hi = m - 1;
+    } return lo; }
     function floorPx(c, now = Date.now()) { const ago = liveC(c, now - DAY), start = ago == null ? refPx(c) * ratio(c, now) : ago; return Math.max(start * (1 - DAYDROP), refPx(c) * FLOORPCT * ratio(c, now), .01); }
     /* most shares this account can sell right now without breaking the limit */
     function maxSell(c, uid, now = Date.now()) {
@@ -1091,13 +1102,13 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
         });
     }
     /* ---------- TERMS OF SERVICE ---------- */
-    const TOSV = 3, TOSDATE = 'November 28, 2026';
+    const TOSV = 4, TOSDATE = 'November 28, 2026';
     function termsBody() {
         const sec = (t, a) => `<h3 style="margin:18px 0 6px">${t}<\/h3><ul>${a.map(x => `<li>${x}<\/li>`).join('')}<\/ul>`;
         return `<p class="mut">Updated ${TOSDATE}. By using Ānanda Capital you agree to these rules.<\/p>
   ${sec('The basics', ['Ānanda runs on Bloxburg money. Nothing here is real-world money, real stock or investment advice.', 'Companies are created by members, not the real companies with those names.', 'Accounts start at $0. Money is added by an Ānanda representative after a deposit meeting.', '<b>Proof of funds is required<\/b> before any money is added to your account. At the deposit meeting you must show what your assets are worth and how much of it is liquid (cash you can actually use).', 'One account per person. Don’t reuse a password from another site.'])}
   ${sec('Caps and limits', ['Accounts can hold up to <b>$20,000,000<\/b> in cash. Anything over that isn’t added.', 'Withdrawals: up to <b>$50,000 a day<\/b>.', '<b>Ānanda Capital only pays out profit<\/b>, meaning what your account has gained above the money you put in. It does not pay back your whole investment.', 'When you withdraw, a company you invested in can choose to take a piece of your profit from it. If it does, you pay that piece out of your withdrawal.', '10 buys a day per stock in each size range (1–15, 16–150, 151–1,500, 1,501–15,000 shares). Buys over 15,000 shares are unlimited.', 'Companies can have at most <b>450,000 shares<\/b>, and you can’t buy more shares than exist.', 'Some stocks (like GNS) can only be sold after a meeting with a representative.', 'Index funds: up to <b>$1,000,000<\/b> invested per account, sellable 24 hours after your last buy.'])}
-  ${sec('How prices move', ['Buying pushes a price up and selling pushes it down, based on how much of the company the trade is and how many people hold it. More holders means smaller moves.', 'Big orders fill at the average price they move through, not the starting price.', 'Selling shares drops the price at least as much as those shares raised it when bought, so buying and selling back never makes free money.', '<b>Crash limit:<\/b> a sale can’t drop a stock more than 20% below its price 24 hours ago, or below half its listing price.', '<b>Recovery:<\/b> after a sell-off, the price recovers toward where it was (half the gap every 2 hours). If it fell more than 15%, it recovers two times slower.', 'A small shared market rhythm also moves every price a few percent.'])}
+  ${sec('How prices move', ['Buying pushes a price up and selling pushes it down, based on how much of the company the trade is and how many people hold it. More holders means smaller moves.', 'Big orders fill at the average price they move through, not the starting price.', 'Selling shares drops the price at least as much as those shares raised it when bought, so buying and selling back never makes free money.', '<b>One trade can move a stock at most 5%.<\/b>', '<b>Daily limit up:<\/b> buys can’t push a stock more than 20% above its price 24 hours ago.', '<b>Crash limit:<\/b> a sale can’t drop a stock more than 20% below its price 24 hours ago, or below half its listing price.', '<b>Recovery:<\/b> after a sell-off, the price recovers toward where it was (half the gap every 2 hours). If it fell more than 15%, it recovers two times slower.', 'A small shared market rhythm also moves every price a few percent.'])}
   ${sec('Indices and funds', ['B40 = the 40 biggest companies. Ānanda Total = every company. Ānanda Tech = tech companies. Small Caps = companies under $1 billion. Each company counts equally.', 'You can buy shares of each index (B40, ATOT, ATEC, ASMC), priced around $25,000. Fund prices use the 24-hour average, so short pumps can’t move them.'])}
   ${sec('IPOs', ['File with any valuation. IPO price = valuation ÷ shares. An employee must approve it.', 'Investors can request shares before it opens. Those requests push the opening price up from the IPO price.', 'If it’s oversubscribed, everyone gets the same share of their request and the rest is refunded.'])}
   ${sec('Betting boards', ['Boards need employee approval. No slurs or vulgar wording anywhere on the site.', 'Winners split 75% of the pot by how much they bet. The board’s creator gets 25%.', 'If nobody picked the winner, or the board is voided, everyone is refunded.'])}
@@ -1405,7 +1416,7 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
         }
         const sell = S.side === 'SELL', p = live(T), mh = (me() && me().holdings && me().holdings[T]) || {}, ip = impactParts(c, q, sell, S.uid, mh.q ? (+mh.x || 0) * Math.min(q, mh.q) / mh.q : 0), np = p * (sell ? 1 - ip.m : 1 + ip.m);
         const lim = +((_a = document.getElementById('lim')) === null || _a === void 0 ? void 0 : _a.value) || 0;
-        const fl = floorPx(c), crash = sell && np < fl - 1e-9, mx = crash ? Math.min(maxSell(c, S.uid), (me().holdings && me().holdings[T] && me().holdings[T].q) || 0) : 0;
+        const cl = ceilPx(c), hot = !sell && np > cl + 1e-9, mb = hot ? maxBuy(c, S.uid) : 0, fl = floorPx(c), crash = sell && np < fl - 1e-9, mx = crash ? Math.min(maxSell(c, S.uid), (me().holdings && me().holdings[T] && me().holdings[T].q) || 0) : 0;
         let cond = '';
         if (S.ot === 'limit' && lim)
             cond = sell ? `Fills automatically once the price reaches ${$(lim)} or higher.` : `Fills automatically once the price falls to ${$(lim)} or lower.`;
@@ -1421,7 +1432,7 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
                 bl.style.color = left > 0 && q <= avl ? '' : '#ff453a';
             }
         }
-        el.innerHTML = `<div><span class="mut">Price now<\/span><b>${$(p)}<\/b><\/div><div><span class="mut">Average price you ${sell ? 'get' : 'pay'}<\/span><b>${$(p * ip.avg)}<\/b><\/div><div><span class="mut">Estimated ${sell ? 'proceeds' : 'cost'}<\/span><b>${$(p * ip.avg * q)}<\/b><\/div><div><span class="mut">Your price impact<\/span><b class="${sell ? 'dn' : 'up'}">${sell ? '−' : '+'}${(ip.m * 100).toFixed(2)}%<\/b><\/div><div><span class="mut">Price after your trade<\/span><b>${$(np)}<\/b><\/div>${cond ? `<div class="note" style="display:block">${esc(cond)}<\/div>` : ''}${crash ? `<div class="note" style="display:block;color:#ff453a">${T} can't fall below ${$(fl)} today. ${mx > 0 ? `The most you can sell right now is ${mx.toLocaleString()} shares.` : 'Sales are paused until the price recovers.'}<\/div>` : ''}${sell && (+me().cash || 0) + p * ip.avg * q > CASHCAP ? `<div class="note" style="display:block;color:#ff453a">Cash is capped at $20,000,000. Anything over that from this sale won't be added.<\/div>` : ''}`;
+        el.innerHTML = `<div><span class="mut">Price now<\/span><b>${$(p)}<\/b><\/div><div><span class="mut">Average price you ${sell ? 'get' : 'pay'}<\/span><b>${$(p * ip.avg)}<\/b><\/div><div><span class="mut">Estimated ${sell ? 'proceeds' : 'cost'}<\/span><b>${$(p * ip.avg * q)}<\/b><\/div><div><span class="mut">Your price impact<\/span><b class="${sell ? 'dn' : 'up'}">${sell ? '−' : '+'}${(ip.m * 100).toFixed(2)}%<\/b><\/div><div><span class="mut">Price after your trade<\/span><b>${$(np)}<\/b><\/div>${cond ? `<div class="note" style="display:block">${esc(cond)}<\/div>` : ''}${hot ? `<div class="note" style="display:block;color:#ff453a">${T} can't go above ${$(cl)} today. ${mb > 0 ? `The most you can buy right now is ${mb.toLocaleString()} shares.` : 'Buys are paused until the price settles.'}<\/div>` : ''}${crash ? `<div class="note" style="display:block;color:#ff453a">${T} can't fall below ${$(fl)} today. ${mx > 0 ? `The most you can sell right now is ${mx.toLocaleString()} shares.` : 'Sales are paused until the price recovers.'}<\/div>` : ''}${sell && (+me().cash || 0) + p * ip.avg * q > CASHCAP ? `<div class="note" style="display:block;color:#ff453a">Cash is capped at $20,000,000. Anything over that from this sale won't be added.<\/div>` : ''}`;
     }
     /* ---------- TRADE TAB ---------- */
     function trade() {
@@ -2657,6 +2668,15 @@ No<\/textarea><\/label>
                 const left = Math.max(0, c.shares - ownedShares(T));
                 if (qty > left)
                     throw Error(left ? `Only ${left.toLocaleString()} shares of ${T} are left to buy.` : `Every share of ${T} is owned. You can buy once someone sells.`);
+            }
+            if (side === 'BUY') {
+                const cl = ceilPx(c, now), after = rawPx * (1 + ip.m);
+                if (after > cl + 1e-9) {
+                    const mx = maxBuy(c, uid, now);
+                    const er = Error(mx > 0 ? `This buy would push ${T} past its daily limit (it can't go above ${$(cl)} today). The most you can buy right now is ${mx.toLocaleString()} shares.` : `${T} has hit its daily limit of ${$(cl)}. Buys are paused until the price settles.`);
+                    er.code = 'floor';
+                    throw er;
+                }
             }
             if (side === 'SELL') {
                 const fl = floorPx(c, now), after = rawPx * (1 - ip.m);
