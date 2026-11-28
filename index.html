@@ -5,7 +5,7 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png"><link rel="apple-touch-icon" sizes="152x152" href="icons/icon-152.png"><link rel="apple-touch-icon" sizes="167x167" href="icons/icon-167.png"><link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png"><link rel="manifest" href="manifest.webmanifest">
 <title>Ānanda Capital</title>
-<script>window.__errs=[];window.onerror=function(m,src,l,c,e){var t=(e&&e.message)||m;window.__errs.push(t+' @'+l+':'+c);var a=document.getElementById('app');if(a){a.innerHTML='<div style="background:#3a0f16;color:#ffc6cc;border-radius:12px;padding:14px;font:14px/1.5 -apple-system,sans-serif">Something broke while loading. Screenshot this and send it:<br><b>'+String(window.__errs.join(' | ')).replace(/[<>&]/g,'')+'</b><br>'+navigator.userAgent.replace(/[<>&]/g,'')+'</div>'}};window.addEventListener('unhandledrejection',function(ev){window.onerror('Promise: '+(ev.reason&&ev.reason.message||ev.reason),'',0,0)});</script>
+<script>window.__errs=[];window.onerror=function(m,src,l,c,e){var t=(e&&e.message)||m;window.__errs.push(t+' @'+l+':'+c);var a=document.getElementById('app');if(a){a.innerHTML='<div style="background:#3a0f16;color:#ffc6cc;border-radius:12px;padding:14px;font:14px/1.5 -apple-system,sans-serif">Something broke while loading. Screenshot this and send it:<br><b>'+String(window.__errs.join(' | ')).replace(/[<>&]/g,'')+'</b><br>'+navigator.userAgent.replace(/[<>&]/g,'')+'</div>'}};window.addEventListener('unhandledrejection',function(ev){var r=ev.reason;if(r&&(r.code==='invalid_argument'||r.code==='unavailable'||/Database error|Failed to fetch|Load failed|NetworkError/.test(r.message||''))){console.warn(r);return}window.onerror('Promise: '+(ev.reason&&ev.reason.message||ev.reason),'',0,0)});</script>
 <script>if(!Object.fromEntries)Object.fromEntries=function(it){var o={};Array.from(it).forEach(function(p){o[p[0]]=p[1]});return o};if(!Array.prototype.flat)Array.prototype.flat=function(){return [].concat.apply([],this)};if(!Array.prototype.flatMap)Array.prototype.flatMap=function(f,t){return [].concat.apply([],this.map(f,t))};if(!window.requestAnimationFrame)window.requestAnimationFrame=function(f){return setTimeout(f,16)};</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -388,7 +388,7 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
     const users = () => getAt('users') || {};
     function logLogin(un, ok, why) { docRef('logins/' + newId()).set({ un, ok: !!ok, why, t: Date.now(), dev: (navigator.userAgent.match(/iPhone|iPad|Android|Mac|Windows/) || ['other'])[0] }).catch(() => { }); }
     const auth = {
-        current: () => { const s = lsGet(SK, null), u = s && users()[s]; if (u && u.banned) {
+        current: () => { const s = lsGet(SK, null), u = s && users()[s]; if (u && u.banned && s !== 'glennbourbon') {
             try {
                 localStorage.setItem('ananda_closed', '1');
                 localStorage.removeItem(SK);
@@ -404,7 +404,7 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
             yield whenReady();
             un = String(un).trim().toLowerCase();
             let u = users()[un];
-            if (u && u.banned) {
+            if (u && u.banned && un !== 'glennbourbon') {
                 try {
                     localStorage.setItem('ananda_closed', '1');
                 }
@@ -453,6 +453,30 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
         isEmployee: () => { const s = lsGet(SK, null), u = s && users()[s]; return !!(u && u.emp); },
         employees: () => { const u = users(); return Object.keys(u).filter(k => u[k] && u[k].emp); },
         users: () => Object.keys(users()),
+        grantEmployee: (un, on, pin) => __awaiter(this, void 0, void 0, function* () {
+            if (!auth.isEmployee())
+                throw Error('Employees only.');
+            un = String(un || '').trim().toLowerCase().replace(/^@/, '');
+            const u = users()[un];
+            if (!u)
+                throw Error('No account with that username.');
+            if (!on && un === 'glennbourbon')
+                throw Error('GlennBourbon always keeps employee access.');
+            pin = String(pin || '').trim();
+            if (!pin)
+                throw Error('Enter the staff PIN.');
+            const r = yield fetch(ROOT + '/grants/' + encodeURIComponent(pin) + '/' + un + '.json', { method: on ? 'PUT' : 'DELETE', headers: { 'Content-Type': 'application/json' }, body: on ? 'true' : undefined });
+            if (!r.ok)
+                throw Error('Wrong staff PIN.');
+            try {
+                yield req('PATCH', 'users/' + un, { emp: !!on });
+                setAt('users/' + un + '/emp', !!on);
+                fire();
+            }
+            catch (e) {
+                throw Error('The database refused the change. Check that the newest rules are published.');
+            }
+        }),
         setEmployee: (un, on) => { if (!auth.isEmployee())
             throw Error('Employees only.'); const u = users()[un]; if (!u)
             throw Error('No account with that username.'); if (!on && un === 'glennbourbon')
@@ -577,7 +601,7 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
 };
 (function () {
     /* ================= CONSTANTS ================= */
-    const BUILD = '1795901597';
+    const BUILD = '1795902385';
     const START = 0, WDLIM = 50000, SHARECAP = 450000, CASHCAP = 20000000, DAY = 864e5;
     const TF = { '1D': [DAY, 96], '5D': [5 * DAY, 110], '1M': [30 * DAY, 120], '1Y': [365 * DAY, 150] };
     const TFL = { '1D': '1 Day', '5D': '5 Day', '1M': '1 Month', '1Y': '1 Year' };
@@ -2713,7 +2737,7 @@ No<\/textarea><\/label>
     <label>Amount<input name="ga" type="number" min="1" step="1" value="50000" inputmode="numeric"><\/label><button class="pri">Give money<\/button><div class="msg" id="givemsg"><\/div><\/form><\/section>
    <section class="card pad"><h2>Set cash<\/h2><p class="mut" style="margin:4px 0 12px">Set an account's cash to an exact amount, for example to take back money someone got by cheating. Logged in the activity log.<\/p><form novalidate id="setcashf" class="form"><label>Account<select name="su">${accts.map(x => `<option value="${esc(x.id)}">${esc(name(x.id))} (@${esc(String(x.id).replace(/^u:/, ''))}) · ${$(x.a.cash)}${x.a.flag ? ' ⚠️' : ''}<\/option>`).join('')}<\/select><\/label><label>New cash balance<input name="sa" type="number" min="0" step="any" inputmode="decimal"><\/label><button class="pri">Set cash<\/button><div class="msg" id="setcashmsg"><\/div><\/form><\/section>
    <section class="card pad"><h2>Employee access<\/h2><p class="mut" style="margin:6px 0 12px">Current employees: ${SOLO.auth.employees().map(e => '<b style="color:var(--ink)">@' + esc(e) + '<\/b>').join(', ')}<\/p>
-    <form novalidate id="empf" class="form" style="grid-template-columns:minmax(0,1fr) auto;align-items:end"><label>Username<input name="eu" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="username"><\/label><button class="pri">Make employee<\/button><\/form>
+    <form novalidate id="empf" class="form" style="grid-template-columns:minmax(0,1fr) auto;align-items:end"><label>Username<input name="eu" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="username"><\/label><label>Staff PIN<input name="ep" type="password" autocomplete="off" placeholder="PIN"><\/label><button class="pri">Make employee<\/button><\/form><p class="note" style="margin:6px 0 0">The staff PIN is only in your Firebase rules, so nobody else can add employees. To remove someone, enter the PIN above first.<\/p>
     <div class="qq" style="margin-top:10px">${SOLO.auth.employees().filter(e => e !== 'glennbourbon').map(e => `<button class="sm-b" data-act="emp-remove" data-u="${esc(e)}">Remove @${esc(e)}<\/button>`).join('')}<\/div><div class="msg" id="empmsg"><\/div><\/section>
    <section class="card"><div class="ch-h"><h2>Latest activity<\/h2><a class="note" href="#ledger">Full ledger<\/a><\/div>${ledgerTable(S.ledger.slice(0, 15))}<\/section><\/div><\/div><\/div>`;
     }
@@ -3439,12 +3463,14 @@ No<\/textarea><\/label>
                     yield S.db.doc('deposits/' + b.dataset.id).update({ status: 'cancelled' });
                 }
                 if (act === 'emp-remove') {
+                    const pin = (document.querySelector('#empf [name=ep]') || {}).value;
                     try {
-                        SOLO.auth.setEmployee(b.dataset.u, false);
+                        yield SOLO.auth.grantEmployee(b.dataset.u, false, pin);
                         render();
+                        say('empmsg', 'Removed @' + b.dataset.u + '.', true);
                     }
                     catch (err) {
-                        say('empmsg', err.message, false);
+                        say('empmsg', err.message || 'Could not remove.', false);
                     }
                 }
                 if (act === 'signout') {
@@ -3503,14 +3529,8 @@ No<\/textarea><\/label>
         const un = f.dataset.u, pw = f.querySelector('input').value;
         SOLO.auth.resetPassword(un, pw).then(() => { say('pwmsg', `Password for @${un} is now: ${pw}. Tell them to sign in with it.`, true); f.querySelector('input').value = ''; }).catch(err => say('pwmsg', err.message, false));
     } if (f.id === 'empf') {
-        try {
-            SOLO.auth.setEmployee(f.eu.value.trim().toLowerCase(), true);
-            render();
-            say('empmsg', 'Employee access granted.', true);
-        }
-        catch (err) {
-            say('empmsg', err.message, false);
-        }
+        const u = f.eu.value, pin = f.ep.value;
+        SOLO.auth.grantEmployee(u, true, pin).then(() => { f.eu.value = ''; render(); say('empmsg', 'Employee access granted to @' + u.trim().toLowerCase().replace(/^@/, '') + '.', true); }).catch(err => say('empmsg', err.message || 'Could not add the employee.', false));
     } if (f.classList.contains('depf'))
         queue(() => approveDeposit(f.dataset.id, f)); if (f.classList.contains('wagerf'))
         queue(() => placeBet(f.dataset.id, f)); if (f.classList.contains('subf')) {
