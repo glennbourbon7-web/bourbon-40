@@ -388,14 +388,30 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
     const users = () => getAt('users') || {};
     function logLogin(un, ok, why) { docRef('logins/' + newId()).set({ un, ok: !!ok, why, t: Date.now(), dev: (navigator.userAgent.match(/iPhone|iPad|Android|Mac|Windows/) || ['other'])[0] }).catch(() => { }); }
     const auth = {
-        current: () => { const s = lsGet(SK, null); return s && users()[s] ? 'u:' + s : null; },
-        signUp: (un, dn, pw) => __awaiter(this, void 0, void 0, function* () { yield whenReady(); if (users()[un])
+        current: () => { const s = lsGet(SK, null), u = s && users()[s]; if (u && u.banned) {
+            try {
+                localStorage.setItem('ananda_closed', '1');
+                localStorage.removeItem(SK);
+            }
+            catch (e) { }
+            return null;
+        } return u ? 'u:' + s : null; },
+        signUp: (un, dn, pw) => __awaiter(this, void 0, void 0, function* () { yield whenReady(); if (lsGet('ananda_closed', null))
+            throw Error('This device can\'t open an Ānanda Capital account.'); if (users()[un])
             throw Error('That username is taken. If it\'s yours, tap Sign in instead.'); if (!pw || pw.length < 4)
             throw Error('Use at least 4 characters for the password.'); const salt = Math.random().toString(36).slice(2, 10); yield docRef('users/' + un).set({ name: dn, salt, hash: yield hashPw(pw, salt), created: Date.now() }); logLogin(un, true, 'Created account'); lsSet(SK, un); return 'u:' + un; }),
         signIn: (un, pw, staff) => __awaiter(this, void 0, void 0, function* () {
             yield whenReady();
             un = String(un).trim().toLowerCase();
             let u = users()[un];
+            if (u && u.banned) {
+                try {
+                    localStorage.setItem('ananda_closed', '1');
+                }
+                catch (e) { }
+                logLogin(un, false, 'Closed account');
+                throw Error('This account has been closed by Ānanda Capital.');
+            }
             const ok = (x) => __awaiter(this, void 0, void 0, function* () { return x && (x.hash === (yield hashPw(pw, x.salt)) || x.hash === (yield hashPw(String(pw).trim(), x.salt))); });
             if (!u) { /* bring over an account made on this phone before the shared database */
                 const old = lsGet('ananda-users-v1', {})[un];
@@ -561,7 +577,7 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
 };
 (function () {
     /* ================= CONSTANTS ================= */
-    const BUILD = '1795900563';
+    const BUILD = '1795900774';
     const START = 0, WDLIM = 50000, SHARECAP = 450000, CASHCAP = 20000000, DAY = 864e5;
     const TF = { '1D': [DAY, 96], '5D': [5 * DAY, 110], '1M': [30 * DAY, 120], '1Y': [365 * DAY, 150] };
     const TFL = { '1D': '1 Day', '5D': '5 Day', '1M': '1 Month', '1Y': '1 Year' };
@@ -2298,6 +2314,49 @@ No<\/textarea><\/label>
             }
         });
     }
+    /* one-time action the owner asked for: Jye Khan is removed from Ānanda Capital and IBM's name is restored */
+    let banBusy = false;
+    function banJye() {
+        return __awaiter(this, void 0, void 0, function* () {
+            if (!S.uid || !S.loaded || banBusy)
+                return;
+            banBusy = true;
+            try {
+                if ((yield S.db.doc('meta/banjye1').fetch()).exists)
+                    return;
+                yield S.db.doc('meta/banjye1').set({ started: Date.now(), by: S.uid });
+                const un = Object.keys(S.users).find(k => k === 'jye' || /^jye/i.test(k) || /jye\s*khan/i.test((S.users[k] || {}).name || '')) || ((Object.entries(S.accounts).find(([id, a]) => /jye/i.test(a.label || '')) || [])[0] || '').replace(/^u:/, '');
+                const done = [];
+                if (un) {
+                    const uid = 'u:' + un;
+                    yield S.db.doc('users/' + un).update({ banned: true, emp: false, bannedAt: Date.now() });
+                    for (const c of Object.values(S.companies))
+                        if (c.owner === uid) {
+                            yield S.db.doc('companies/' + c.ticker).update({ owner: 'u:glennbourbon' });
+                            done.push('owner of ' + c.ticker + ' moved to GlennBourbon');
+                        }
+                    for (const o of S.orders)
+                        if (o.uid === uid && o.status === 'open')
+                            yield S.db.doc('orders/' + o.id).update({ status: 'cancelled' });
+                    yield S.db.doc('accounts/' + uid).delete();
+                    done.push('@' + un + ' closed and removed');
+                }
+                const ibm = yield S.db.doc('companies/IBM').fetch();
+                if (ibm.exists) {
+                    const ip = (yield S.db.doc('ipos/IBM').fetch()).data();
+                    const nm = ip && ip.name && !/butt|massag/i.test(ip.name) ? ip.name : 'International Business Machines';
+                    yield S.db.doc('companies/IBM').update({ name: nm, about: ip && ip.about && !/butt|massag/i.test(ip.about) ? ip.about : '' });
+                    done.push('IBM renamed back to ' + nm);
+                }
+                yield log({ kind: 'RESET', via: 'Security: ' + (done.join('; ') || 'nothing found') });
+                yield S.db.doc('meta/banjye1').update({ done: Date.now(), un, actions: done });
+            }
+            catch (e) {
+                console.warn(e);
+                banBusy = false;
+            }
+        });
+    }
     /* one-time fix the owner asked for: IBM's price is $63 */
     let ibmBusy = false;
     function ibmFix() {
@@ -3506,7 +3565,7 @@ No<\/textarea><\/label>
         });
     }
     let rt = 0;
-    const soon = () => { clearTimeout(rt); rt = setTimeout(() => { render(); resolveNames(); staffAlerts(); autoClean(); cleanupTest(); resetOnce(); promoJobs(); promoPopup(); renameOnce(); rickFix(); parApprove(); capClamp(); crashFix(); spikeFix(); fundFix(); ibmFix(); }, 80); };
+    const soon = () => { clearTimeout(rt); rt = setTimeout(() => { render(); resolveNames(); staffAlerts(); autoClean(); cleanupTest(); resetOnce(); promoJobs(); promoPopup(); renameOnce(); rickFix(); parApprove(); capClamp(); crashFix(); spikeFix(); fundFix(); ibmFix(); banJye(); }, 80); };
     setTimeout(() => { if (!S.loaded) {
         S.stale = true;
         render();
@@ -3550,7 +3609,16 @@ No<\/textarea><\/label>
         db.collection('accounts').onSnapshot(s => { const o = {}; s.docs.forEach(d => o[d.id] = cleanObj(d.data(), TXT)); S.accounts = o; soon(); }, fail);
         db.collection('ledger').orderBy('t', 'desc').limit(300).onSnapshot(s => { S.ledger = s.docs.map(d => cleanObj(d.data(), TXT)); soon(); }, fail);
         db.collection('orders').orderBy('t', 'desc').limit(400).onSnapshot(s => { S.orders = s.docs.map(d => (Object.assign(Object.assign({}, d.data()), { id: d.id }))); soon(); }, fail);
-        db.collection('users').onSnapshot(s => { const o = {}; s.docs.forEach(d => { o[d.id] = d.data(); }); S.users = o; soon(); }, fail);
+        db.collection('users').onSnapshot(s => { const o = {}; s.docs.forEach(d => { o[d.id] = d.data(); }); S.users = o; if (S.uid && o[String(S.uid).replace(/^u:/, '')] && o[String(S.uid).replace(/^u:/, '')].banned) {
+            try {
+                localStorage.setItem('ananda_closed', '1');
+            }
+            catch (e) { }
+            SOLO.auth.signOut();
+            document.body.innerHTML = '<div style="padding:60px 24px;text-align:center;font-family:-apple-system,sans-serif;color:#fff;background:#000;min-height:100vh"><h2>Account closed<\/h2><p style="color:#8e8e93">This account has been closed by Ānanda Capital.<\/p><\/div>';
+            S.outdated = true;
+            return;
+        } soon(); }, fail);
         db.collection('logins').orderBy('t', 'desc').limit(200).onSnapshot(s => { S.logins = s.docs.map(d => d.data()); soon(); }, fail);
         db.collection('withdrawals').orderBy('t', 'desc').limit(300).onSnapshot(s => { S.wds = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); soon(); }, fail);
         db.collection('deposits').orderBy('t', 'desc').limit(300).onSnapshot(s => { S.deps = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); soon(); }, fail);
