@@ -316,9 +316,11 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
         return __awaiter(this, void 0, void 0, function* () { const r = yield fetch(DB + '/' + segs(p).join('/') + '.json', { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }); if (!r.ok)
             throw { code: r.status === 401 || r.status === 403 ? 'invalid_argument' : 'unavailable', message: 'Database error ' + r.status }; return r; });
     }
+    /* {'.sv':{increment:n}} is an add-or-subtract the database applies itself, so two changes at once can't overwrite each other */
+    const isInc = v => isObj(v) && isObj(v['.sv']) && typeof v['.sv'].increment === 'number';
     function flatten(o, pre, out) { for (const k of Object.keys(o)) {
         const v = o[k], p = pre ? pre + '/' + k : k;
-        if (isObj(v) && Object.keys(v).length)
+        if (isObj(v) && !isInc(v) && Object.keys(v).length)
             flatten(v, p, out);
         else
             out[p] = v === undefined ? null : v;
@@ -330,8 +332,12 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
         get: () => __awaiter(this, void 0, void 0, function* () { yield whenReady(); return snap(p); }),
         set: (d) => __awaiter(this, void 0, void 0, function* () { const v = clone(d); setAt(p, v); fire(); yield req('PUT', p, v); }),
         update: (d) => __awaiter(this, void 0, void 0, function* () { if (getAt(p) == null)
-            throw { code: 'invalid_argument', message: 'Missing document' }; const f = flatten(clone(d), '', {}); for (const k of Object.keys(f))
-            setAt(p + '/' + k, f[k]); fire(); yield req('PATCH', p, f); }),
+            throw { code: 'invalid_argument', message: 'Missing document' }; const f = flatten(clone(d), '', {}); for (const k of Object.keys(f)) {
+            const v = f[k];
+            setAt(p + '/' + k, isInc(v) ? (+getAt(p + '/' + k) || 0) + v['.sv'].increment : v);
+        } fire(); yield req('PATCH', p, f); }),
+        /* read straight from the database, not this phone's copy */
+        fetch: () => __awaiter(this, void 0, void 0, function* () { const r = yield req('GET', p); const d = yield r.json(); return { id: segs(p).pop(), exists: d != null, data: () => d == null ? undefined : d }; }),
         delete: () => __awaiter(this, void 0, void 0, function* () { setAt(p, null); fire(); yield req('DELETE', p); }),
         acquire: () => __awaiter(this, void 0, void 0, function* () { return ({ acquired: true }); }),
         onSnapshot: n => { const f = () => { if (ready)
@@ -520,8 +526,8 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
 };
 (function () {
     /* ================= CONSTANTS ================= */
-    const BUILD = '1795853879';
-    const START = 0, WDLIM = 50000, SHARECAP = 450000, DAY = 864e5;
+    const BUILD = '1795892817';
+    const START = 0, WDLIM = 50000, SHARECAP = 450000, CASHCAP = 10000000, DAY = 864e5;
     const TF = { '1D': [DAY, 96], '5D': [5 * DAY, 110], '1M': [30 * DAY, 120], '1Y': [365 * DAY, 150] };
     const TFL = { '1D': '1 Day', '5D': '5 Day', '1M': '1 Month', '1Y': '1 Year' };
     const SECTORS = ['Technology', 'Financials', 'Health care', 'Industrials', 'Consumer', 'Energy', 'Media', 'Materials'];
@@ -978,14 +984,15 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
                 for (const [id] of fresh) {
                     if (left <= 0)
                         break;
-                    const ref = S.db.doc('accounts/' + id), cur = yield ref.get();
+                    const ref = S.db.doc('accounts/' + id), cur = yield ref.fetch();
                     if (!cur.exists)
                         continue;
                     const a = cur.data();
                     if (a.promo)
                         continue;
                     const now = Date.now();
-                    yield ref.update({ cash: r2((a.cash || 0) + PROMO_AMT), promo: { amt: PROMO_AMT, start: now, deadline: now + PROMO_DAYS * DAY, status: 'active' } });
+                    yield ref.update({ promo: { amt: PROMO_AMT, start: now, deadline: now + PROMO_DAYS * DAY, status: 'active' } });
+                    yield refund(id, PROMO_AMT);
                     yield S.db.collection('ledger').add({ t: now, uid: id, kind: 'BONUS', price: PROMO_AMT, via: 'Welcome bonus: load $5,000 within 15 days to keep it' });
                     left--;
                 }
@@ -1007,7 +1014,9 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
                         if (!ac.promo || ac.promo.status !== 'active')
                             continue;
                         const take = r2(Math.min(p.amt, Math.max(0, ac.cash || 0)));
-                        yield S.db.doc('accounts/' + id).update({ cash: r2((ac.cash || 0) - take), promo: { status: 'expired', taken: take, ended: Date.now() } });
+                        yield S.db.doc('accounts/' + id).update({ promo: { status: 'expired', taken: take, ended: Date.now() } });
+                        if (take)
+                            yield S.db.doc('accounts/' + id).update({ cash: inc(-take) });
                         yield S.db.collection('ledger').add({ t: Date.now(), uid: id, kind: 'BONUS', price: take, via: 'Welcome bonus taken back: $5,000 not loaded within 15 days' });
                     }
                 }
@@ -1235,7 +1244,7 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
                 bl.style.color = left > 0 && q <= avl ? '' : '#ff453a';
             }
         }
-        el.innerHTML = `<div><span class="mut">Price now<\/span><b>${$(p)}<\/b><\/div><div><span class="mut">Average price you ${sell ? 'get' : 'pay'}<\/span><b>${$(p * ip.avg)}<\/b><\/div><div><span class="mut">Estimated ${sell ? 'proceeds' : 'cost'}<\/span><b>${$(p * ip.avg * q)}<\/b><\/div><div><span class="mut">Your price impact<\/span><b class="${sell ? 'dn' : 'up'}">${sell ? '−' : '+'}${(ip.m * 100).toFixed(2)}%<\/b><\/div><div><span class="mut">Price after your trade<\/span><b>${$(np)}<\/b><\/div>${cond ? `<div class="note" style="display:block">${esc(cond)}<\/div>` : ''}`;
+        el.innerHTML = `<div><span class="mut">Price now<\/span><b>${$(p)}<\/b><\/div><div><span class="mut">Average price you ${sell ? 'get' : 'pay'}<\/span><b>${$(p * ip.avg)}<\/b><\/div><div><span class="mut">Estimated ${sell ? 'proceeds' : 'cost'}<\/span><b>${$(p * ip.avg * q)}<\/b><\/div><div><span class="mut">Your price impact<\/span><b class="${sell ? 'dn' : 'up'}">${sell ? '−' : '+'}${(ip.m * 100).toFixed(2)}%<\/b><\/div><div><span class="mut">Price after your trade<\/span><b>${$(np)}<\/b><\/div>${cond ? `<div class="note" style="display:block">${esc(cond)}<\/div>` : ''}${sell && (+me().cash || 0) + p * ip.avg * q > CASHCAP ? `<div class="note" style="display:block;color:#ff453a">Cash is capped at $10,000,000. Anything over that from this sale won't be added.<\/div>` : ''}`;
     }
     /* ---------- TRADE TAB ---------- */
     function trade() {
@@ -1379,21 +1388,20 @@ No<\/textarea><\/label>
             const b = S.bets[id];
             if (!b)
                 return;
-            const i = +f.querySelector('select').value, amt = r2(+f.querySelector('input').value || 0), a = me();
+            const i = +f.querySelector('select').value, amt = r2(+f.querySelector('input').value || 0);
             if (Date.now() > b.closes)
                 return say('bm_' + id, 'Betting on this board has closed.', false);
             if (!(amt >= 1))
                 return say('bm_' + id, 'Bet at least $1.', false);
-            if (a.cash < amt)
-                return say('bm_' + id, `You only have ${$(a.cash)} in cash.`, false);
             try {
-                const as = yield S.db.doc('accounts/' + S.uid).get(), ac = clone(as.data());
-                if (ac.cash < amt)
-                    throw Error('Not enough cash.');
-                ac.cash = r2(ac.cash - amt);
-                yield S.db.doc('accounts/' + S.uid).set(ac);
-                const cur = stakeOf(b, S.uid, i);
-                yield S.db.doc('bets/' + id).update({ wagers: { [S.uid]: { [i]: r2(cur + amt) } } });
+                const cur = yield S.db.doc('accounts/' + S.uid).fetch(), cash = +((cur.data() || {}).cash) || 0;
+                if (cash < amt)
+                    return say('bm_' + id, `You only have ${$(cash)} in cash.`, false);
+                const fb = yield S.db.doc('bets/' + id).fetch();
+                if (!fb.exists || fb.data().status !== 'open')
+                    return say('bm_' + id, 'This board is closed.', false);
+                yield S.db.doc('accounts/' + S.uid).update({ cash: inc(-amt) });
+                yield S.db.doc('bets/' + id).update({ ['wagers/' + S.uid + '/' + i]: inc(amt) });
                 yield log({ kind: 'BET', price: amt, via: b.outcomes[i] + ' · ' + b.title.slice(0, 40) });
                 say('bm_' + id, `Bet ${$(amt)} on “${b.outcomes[i]}”.`, true);
             }
@@ -1406,10 +1414,7 @@ No<\/textarea><\/label>
         return __awaiter(this, void 0, void 0, function* () {
             const ref = S.db.doc('bets/' + id);
             try {
-                const l = yield ref.acquire({ holder: S.uid, ttlMs: 30000 });
-                if (!l.acquired)
-                    return;
-                const s = yield ref.get();
+                const s = yield ref.fetch();
                 const b = s.data();
                 if (!b || b.status !== 'open')
                     return;
@@ -1418,8 +1423,9 @@ No<\/textarea><\/label>
                     yield voidBoard(id, true);
                     return say('bm_' + id, 'Nobody bet on that outcome, so everyone was refunded.', true);
                 }
+                yield ref.update({ status: 'resolved', winner: win, rt: Date.now() });
                 for (const [uid, w] of Object.entries(b.wagers || {})) {
-                    const st = +w[win] || 0;
+                    const st = +(w || {})[win] || 0;
                     if (st > 0) {
                         const amt = r2(st / p[win] * pot * (1 - fee));
                         payout[uid] = amt;
@@ -1429,7 +1435,7 @@ No<\/textarea><\/label>
                 }
                 if (fee && pot)
                     yield refund(b.owner === 'artifact-owner' ? S.uid : b.owner, r2(pot * fee));
-                yield ref.update({ status: 'resolved', winner: win, payout, rt: Date.now() });
+                yield ref.update({ payout });
                 yield log({ kind: 'BOARD', via: 'Settled: ' + b.outcomes[win] + ' · ' + b.title.slice(0, 40), price: pot });
             }
             catch (e) {
@@ -1441,15 +1447,15 @@ No<\/textarea><\/label>
         return __awaiter(this, void 0, void 0, function* () {
             const ref = S.db.doc('bets/' + id);
             try {
-                const s = yield ref.get(), b = s.data();
+                const s = yield ref.fetch(), b = s.data();
                 if (!b || b.status !== 'open')
                     return;
+                yield ref.update({ status: 'void', rt: Date.now() });
                 for (const [uid, w] of Object.entries(b.wagers || {})) {
-                    const t = Object.values(w).reduce((x, v) => x + (+v || 0), 0);
+                    const t = Object.values(w || {}).reduce((x, v) => x + (+v || 0), 0);
                     if (t > 0)
                         yield refund(uid, r2(t));
                 }
-                yield ref.update({ status: 'void', rt: Date.now() });
                 yield log({ kind: 'BET-VOID', via: b.title.slice(0, 60) });
                 if (!quiet)
                     say('bm_' + id, 'Board voided and everyone refunded.', true);
@@ -1504,13 +1510,15 @@ No<\/textarea><\/label>
             if (!(amt > 0))
                 return say('depdesk', 'Enter an amount to approve.', false);
             try {
-                const ref = S.db.doc('deposits/' + id), cur = yield ref.get();
+                const ref = S.db.doc('deposits/' + id), cur = yield ref.fetch();
                 if (!cur.exists || cur.data().status !== 'scheduled')
                     return;
-                yield refund(d.uid, amt);
                 yield ref.update({ status: 'approved', approved: amt, dt: Date.now() });
-                yield S.db.collection('ledger').add({ t: Date.now(), uid: d.uid, kind: 'DEPOSIT', price: amt, via: 'Approved by representative' });
-                say('depdesk', `Added ${$(amt)} to ${name(d.uid)}'s account.`, true);
+                const got = yield refund(d.uid, amt);
+                if (got !== amt)
+                    yield ref.update({ approved: got });
+                yield S.db.collection('ledger').add({ t: Date.now(), uid: d.uid, kind: 'DEPOSIT', price: got, via: 'Approved by representative' });
+                say('depdesk', got < amt ? `Added ${$(got)} to ${name(d.uid)}'s account (cash is capped at $10,000,000).` : `Added ${$(amt)} to ${name(d.uid)}'s account.`, true);
             }
             catch (e) {
                 say('depdesk', 'Could not approve.', false);
@@ -1593,11 +1601,10 @@ No<\/textarea><\/label>
             if (amt > left)
                 return say('wdmsg', `Daily withdrawal limit: you can withdraw ${$(Math.max(0, left))} more today.`, false);
             try {
-                const as = yield S.db.doc('accounts/' + S.uid).get(), ac = clone(as.data());
-                if (ac.cash < amt)
-                    return say('wdmsg', `You only have ${$(ac.cash)} in cash.`, false);
-                ac.cash = r2(ac.cash - amt);
-                yield S.db.doc('accounts/' + S.uid).set(ac);
+                const as = yield S.db.doc('accounts/' + S.uid).fetch(), cash = +((as.data() || {}).cash) || 0;
+                if (cash < amt)
+                    return say('wdmsg', `You only have ${$(cash)} in cash.`, false);
+                yield S.db.doc('accounts/' + S.uid).update({ cash: inc(-amt) });
                 yield S.db.collection('withdrawals').add({ uid: S.uid, amt, day: dayKey(), status: 'pending', t: Date.now() });
                 yield log({ kind: 'WD-REQ', price: amt });
                 say('wdmsg', `Withdrawal of ${$(amt)} requested. A representative will complete it.`, true);
@@ -1612,7 +1619,7 @@ No<\/textarea><\/label>
             const w = S.wds.find(x => x.id === id);
             if (!w)
                 return;
-            const ref = S.db.doc('withdrawals/' + id), cur = yield ref.get();
+            const ref = S.db.doc('withdrawals/' + id), cur = yield ref.fetch();
             if (!cur.exists || cur.data().status !== 'pending')
                 return;
             if (ok) {
@@ -1620,8 +1627,8 @@ No<\/textarea><\/label>
                 yield S.db.collection('ledger').add({ t: Date.now(), uid: w.uid, kind: 'WITHDRAW', price: w.amt, via: 'Completed by ' + name(S.uid) });
             }
             else {
-                yield refund(w.uid, w.amt);
                 yield ref.update({ status: ok === null ? 'cancelled' : 'declined', dt: Date.now() });
+                yield refund(w.uid, w.amt);
                 yield S.db.collection('ledger').add({ t: Date.now(), uid: w.uid, kind: 'CANCEL', price: w.amt, via: ok === null ? 'Withdrawal cancelled' : 'Withdrawal declined, money returned' });
             }
         });
@@ -1631,7 +1638,7 @@ No<\/textarea><\/label>
         return __awaiter(this, void 0, void 0, function* () {
             if (!S.isOwner)
                 return;
-            const ref = S.db.doc('ipos/' + T), c = yield ref.get();
+            const ref = S.db.doc('ipos/' + T), c = yield ref.fetch();
             if (!c.exists)
                 return;
             const ip = c.data();
@@ -1666,11 +1673,8 @@ No<\/textarea><\/label>
                         continue;
                     const ac = clone(as.data());
                     const amt = r2(q * p);
-                    ac.cash = r2((ac.cash || 0) + amt);
-                    if (ac.holdings)
-                        delete ac.holdings[T];
-                    yield S.db.doc('accounts/' + id).set(ac);
-                    paid += amt;
+                    yield S.db.doc('accounts/' + id).update({ ['holdings/' + T]: null });
+                    paid += yield refund(id, amt);
                 }
                 S.orders.filter(o => o.ticker === T && o.status === 'open').forEach(o => S.db.doc('orders/' + o.id).update({ status: 'cancelled' }));
                 yield S.db.doc('companies/' + T).delete();
@@ -1688,7 +1692,7 @@ No<\/textarea><\/label>
         return __awaiter(this, void 0, void 0, function* () {
             if (!S.isOwner)
                 return;
-            const ref = S.db.doc('bets/' + id), c = yield ref.get();
+            const ref = S.db.doc('bets/' + id), c = yield ref.fetch();
             if (!c.exists)
                 return;
             const b = c.data();
@@ -1705,10 +1709,13 @@ No<\/textarea><\/label>
         return __awaiter(this, void 0, void 0, function* () {
             if (!S.isOwner)
                 return;
-            const ref = S.db.doc('bets/' + id), c = yield ref.get();
+            const ref = S.db.doc('bets/' + id), c = yield ref.fetch();
             if (!c.exists)
                 return;
             const b = c.data();
+            if (b.status === 'removing')
+                return;
+            yield ref.update({ status: 'removing', removed: true });
             if (b.status === 'open' || b.status === 'review')
                 for (const [uid, w] of Object.entries(b.wagers || {})) {
                     const t = Object.values(w || {}).reduce((x, v) => x + (+v || 0), 0);
@@ -2105,6 +2112,45 @@ No<\/textarea><\/label>
             }
         });
     }
+    /* cap enforcement (runs while an employee has the site open): cash over $10M is cut to $10M, impossible negatives are cleared */
+    let capBusy = false;
+    function capClamp() {
+        return __awaiter(this, void 0, void 0, function* () {
+            if (!S.isOwner || !S.loaded || capBusy)
+                return;
+            capBusy = true;
+            try {
+                for (const [id, a] of Object.entries(S.accounts)) {
+                    if (!a)
+                        continue;
+                    const bad = (+a.cash || 0) > CASHCAP || (+a.cash || 0) < 0 || Object.values(a.holdings || {}).some(h => h && (h.q < 0 || !isFinite(h.q)));
+                    if (!bad)
+                        continue;
+                    const cur = yield S.db.doc('accounts/' + id).fetch();
+                    if (!cur.exists)
+                        continue;
+                    const v = cur.data(), cash = +v.cash || 0, upd = {};
+                    if (cash > CASHCAP)
+                        upd.cash = CASHCAP;
+                    else if (cash < 0)
+                        upd.cash = 0;
+                    for (const [T, h] of Object.entries(v.holdings || {}))
+                        if (h && (h.q < 0 || !isFinite(h.q)))
+                            upd['holdings/' + T] = null;
+                    if (!Object.keys(upd).length)
+                        continue;
+                    yield S.db.doc('accounts/' + id).update(upd);
+                    yield S.db.collection('ledger').add({ t: Date.now(), uid: id, kind: 'RESET', price: cash, via: upd.cash === CASHCAP ? `Cash capped at $10,000,000 (was ${$(cash)})` : 'Impossible balance corrected' });
+                }
+            }
+            catch (e) {
+                console.warn(e);
+            }
+            finally {
+                capBusy = false;
+            }
+        });
+    }
     /* ---------- EMPLOYEE DASHBOARD ---------- */
     function giveMoney(f) {
         return __awaiter(this, void 0, void 0, function* () {
@@ -2114,9 +2160,11 @@ No<\/textarea><\/label>
             if (!uid || !(amt > 0))
                 return say('givemsg', 'Pick an account and an amount.', false);
             try {
-                yield refund(uid, amt);
-                yield S.db.collection('ledger').add({ t: Date.now(), uid, kind: 'DEPOSIT', price: amt, via: 'Added by ' + name(S.uid) });
-                say('givemsg', `Gave ${$(amt)} to ${name(uid)}.`, true);
+                const got = yield refund(uid, amt);
+                if (!got)
+                    return say('givemsg', `${name(uid)} is already at the $10,000,000 cap.`, false);
+                yield S.db.collection('ledger').add({ t: Date.now(), uid, kind: 'DEPOSIT', price: got, via: 'Added by ' + name(S.uid) });
+                say('givemsg', got < amt ? `Gave ${$(got)} to ${name(uid)} (cash is capped at $10,000,000).` : `Gave ${$(amt)} to ${name(uid)}.`, true);
             }
             catch (e) {
                 say('givemsg', 'Could not add the money. Try again.', false);
@@ -2233,6 +2281,7 @@ No<\/textarea><\/label>
    <ul class="mut"><li><b>Trade value ÷ company value:<\/b> buying 10% of a company's worth pushes its price up about 10%. $10,000 barely moves a $100M company but clearly moves a $4M one.<\/li>
    <li><b>Impact shrinks as more is bought:<\/b> the first shares of a company move its price the most. Once investors own half of it, each share moves the price a third as much, and when they own all of it, a fifth as much.<\/li>
    <li><b>You pay the average:<\/b> a big buy pays more as its own order pushes the price up, and a big sale gets less as it pushes the price down. Buying and selling straight back earns exactly $0, so you can't pump a stock for free money.<\/li>
+   <li><b>Cash cap:<\/b> no account can hold more than $10,000,000 in cash. Anything that would go over is not added.<\/li>
    <li><b>Shares are limited:<\/b> nobody can own more shares than a company has. When every share is owned, you can buy once someone sells. New companies can have up to 450,000 shares.<\/li>
    <li><b>Buy limit:<\/b> each account can make 10 buys a day of each stock in each size range (1–15, 16–150, 151–1,500 and 1,501–15,000 shares). Buys of more than 15,000 shares have no limit.<\/li>
    <li><b>No shortcuts:<\/b> ten trades of 100 shares move the price exactly as much as one trade of 1,000 shares, so spamming small orders gets you nothing extra.<\/li>
@@ -2267,6 +2316,27 @@ No<\/textarea><\/label>
     const bucketOf = q => BUCKETS.findIndex(b => q >= b[0] && q <= b[1]);
     const BUYMAX = 10;
     const buysUsed = (a, T, q) => { const k = T + '_' + bucketOf(q); return a && a.buys && a.buys.d === dayKey() && a.buys.c ? (a.buys.c[k] || 0) : 0; };
+    /* ---------- SAFE MONEY: add-or-subtract writes, a $10M cash cap, and one money action at a time on this phone ---------- */
+    const inc = n => ({ '.sv': { increment: r2(n) } });
+    let moneyQ = Promise.resolve();
+    const queue = fn => { const p = moneyQ.then(() => fn()); moneyQ = p.catch(() => { }); return p; };
+    /* add cash (capped at $10M) or take it away; returns how much actually moved */
+    function addCash(uid, amt) {
+        return __awaiter(this, void 0, void 0, function* () {
+            if (!amt)
+                return 0;
+            const ref = S.db.doc('accounts/' + uid), cur = yield ref.fetch();
+            if (!cur.exists)
+                return 0;
+            const cash = +cur.data().cash || 0;
+            const n = amt > 0 ? r2(Math.min(amt, Math.max(0, CASHCAP - cash))) : r2(amt);
+            if (!n)
+                return 0;
+            yield ref.update({ cash: inc(n) });
+            return n;
+        });
+    }
+    const refund = (uid, amt) => amt > 0 ? addCash(uid, amt) : Promise.resolve(0);
     /* ================= WRITES ================= */
     S.msgs = {};
     const paint = (id, m) => { const el = document.getElementById(id); if (el) {
@@ -2285,56 +2355,66 @@ No<\/textarea><\/label>
     /* Core trade: price, impact, account, company, ledger */
     function execute(_a) {
         return __awaiter(this, arguments, void 0, function* ({ uid, T, side, qty, via, rep }) {
-            const cs = yield S.db.doc('companies/' + T).get();
+            const cs = yield S.db.doc('companies/' + T).fetch();
             if (!cs.exists)
                 throw Error('That stock is no longer listed.');
             const c = cs.data();
             if (c.rep && side === 'SELL' && !rep)
                 throw Error(`Sales of ${T} need a representative meeting.`);
-            const as = yield S.db.doc('accounts/' + uid).get();
+            const acc = S.db.doc('accounts/' + uid), as = yield acc.fetch();
             if (!as.exists)
                 throw Error('Account not found.');
             const a = clone(as.data());
             a.holdings = a.holdings || {};
             const now = Date.now(), rawPx = liveC(c, now), ip = impactParts(c, qty, side === 'SELL', uid), fill = rawPx * ip.avg, px = r2(fill), total = r2(fill * qty), h = a.holdings[T] || { q: 0, c: 0 };
-            if (side === 'BUY' && a.cash < total)
+            if (!(qty >= 1) || qty !== Math.floor(qty))
+                throw Error('Enter a whole number of shares.');
+            if (side === 'BUY' && (+a.cash || 0) < total)
                 throw Error(`Not enough cash: this needs ${$(total)} and the account has ${$(a.cash)}.`);
-            if (side === 'SELL' && h.q < qty)
-                throw Error(`Only ${h.q} shares of ${T} are owned.`);
+            if (side === 'SELL' && (h.q || 0) < qty)
+                throw Error(`Only ${h.q || 0} shares of ${T} are owned.`);
             if (side === 'BUY') {
                 const left = Math.max(0, c.shares - ownedShares(T));
                 if (qty > left)
                     throw Error(left ? `Only ${left.toLocaleString()} shares of ${T} are left to buy.` : `Every share of ${T} is owned. You can buy once someone sells.`);
             }
+            const upd = {};
             if (side === 'BUY' && qty <= 15000) {
                 const bi = bucketOf(qty), k = T + '_' + bi, used = buysUsed(a, T, qty);
                 if (used >= BUYMAX)
                     throw Error(`You've made ${BUYMAX} buys of ${BUCKETS[bi][2]} shares of ${T} today. Pick a different amount or try again tomorrow.`);
-                a.buys = a.buys && a.buys.d === dayKey() ? a.buys : { d: dayKey(), c: {} };
-                a.buys.c = a.buys.c || {};
-                a.buys.c[k] = used + 1;
+                const b = a.buys && a.buys.d === dayKey() ? a.buys : { d: dayKey(), c: {} };
+                b.c = b.c || {};
+                b.c[k] = used + 1;
+                upd.buys = b;
             }
-            const m = ip.m, np = Math.max(.01, rawPx * (side === 'BUY' ? 1 + m : 1 - m)), nb = np / ratio(c, now);
+            let credit = 0;
             if (side === 'BUY') {
-                h.q += qty;
-                h.c = r2(h.c + total);
-                a.cash = r2(a.cash - total);
+                upd.cash = inc(-total);
+                upd['holdings/' + T + '/q'] = inc(qty);
+                upd['holdings/' + T + '/c'] = inc(total);
             }
             else {
-                const avg = h.c / h.q;
-                h.q -= qty;
-                h.c = r2(h.c - avg * qty);
-                a.cash = r2(a.cash + total);
+                credit = r2(Math.min(total, Math.max(0, CASHCAP - (+a.cash || 0))));
+                const costOut = h.q ? r2(h.c / h.q * qty) : 0;
+                upd.cash = inc(credit);
+                upd['holdings/' + T + '/q'] = inc(-qty);
+                upd['holdings/' + T + '/c'] = inc(-costOut);
             }
-            if (h.q > 0)
-                a.holdings[T] = h;
-            else
-                delete a.holdings[T];
-            yield S.db.doc('accounts/' + uid).set(a);
+            yield acc.update(upd);
+            /* if this account was sold from somewhere else at the same moment, undo this sale instead of letting shares go negative */
+            if (side === 'SELL') {
+                const chk = yield acc.fetch(), q = (((chk.data() || {}).holdings || {})[T] || {}).q || 0;
+                if (q < 0) {
+                    yield acc.update({ cash: inc(-credit), ['holdings/' + T + '/q']: inc(qty), ['holdings/' + T + '/c']: inc(r2(h.q ? h.c / h.q * qty : 0)) });
+                    throw Error('Those shares were already sold. Nothing was changed.');
+                }
+            }
+            const m = ip.m, np = Math.max(.01, rawPx * (side === 'BUY' ? 1 + m : 1 - m)), nb = np / ratio(c, now);
             const hist = (Array.isArray(c.hist) ? c.hist.filter(Array.isArray) : []).concat([[now, nb]]).slice(-240);
-            yield S.db.doc('companies/' + T).update({ price: nb, hist, vol: (c.vol || 0) + qty });
+            yield S.db.doc('companies/' + T).update({ price: nb, hist, vol: inc(qty) });
             yield S.db.collection('ledger').add({ t: now, uid, kind: rep ? 'REP-SALE' : via && via !== 'Market order' ? 'FILL' : side, via, side, ticker: T, qty, price: px, after: r2(np), mv: np / rawPx - 1, total });
-            return { px, np: r2(np) };
+            return { px, np: r2(np), capped: side === 'SELL' ? r2(total - credit) : 0 };
         });
     }
     function submitTicket() {
@@ -2348,7 +2428,7 @@ No<\/textarea><\/label>
                 if (S.ot === 'market') {
                     const r = yield execute({ uid: S.uid, T, side: S.side, qty: q, via: 'Market order' });
                     render();
-                    say('tmsg', `${sell ? 'Sold' : 'Bought'} ${q.toLocaleString()} ${T} at ${$(r.px)}. The price moved to ${$(r.np)}.`, true);
+                    say('tmsg', `${sell ? 'Sold' : 'Bought'} ${q.toLocaleString()} ${T} at ${$(r.px)}. The price moved to ${$(r.np)}.` + (r.capped ? ` ${$(r.capped)} wasn't added because cash is capped at $10,000,000.` : ''), true);
                     return;
                 }
                 const lim = r2(+document.getElementById('lim').value || 0);
@@ -2390,14 +2470,12 @@ No<\/textarea><\/label>
                     const p = liveC(c), buy = o.side === 'BUY', hit = o.type === 'limit' ? (buy ? p <= o.px : p >= o.px) : (buy ? p >= o.px : p <= o.px);
                     if (!hit)
                         continue;
-                    const l = yield ref.acquire({ holder: S.uid, ttlMs: 10000 });
-                    if (!l.acquired)
-                        continue;
-                    const fr = yield ref.get();
+                    const fr = yield ref.fetch();
                     if (!fr.exists || fr.data().status !== 'open')
                         continue;
                     try {
-                        const r = yield execute({ uid: o.uid, T: o.ticker, side: o.side, qty: o.qty, via: `${o.side} ${o.type} @ ${n2(o.px)}` });
+                        yield ref.update({ status: 'filling' });
+                        const r = yield queue(() => execute({ uid: o.uid, T: o.ticker, side: o.side, qty: o.qty, via: `${o.side} ${o.type} @ ${n2(o.px)}` }));
                         yield ref.update({ status: 'filled', fill: r.px, ft: Date.now() });
                     }
                     catch (e) {
@@ -2440,10 +2518,7 @@ No<\/textarea><\/label>
                 return;
             const ref = S.db.doc('requests/' + id);
             try {
-                const l = yield ref.acquire({ holder: S.uid, ttlMs: 10000 });
-                if (!l.acquired)
-                    return;
-                const fr = yield ref.get();
+                const fr = yield ref.fetch();
                 if (!fr.exists || fr.data().status !== 'scheduled')
                     return;
                 if (!ok) {
@@ -2451,7 +2526,15 @@ No<\/textarea><\/label>
                     yield log({ kind: 'CANCEL', ticker: r.ticker, qty: r.qty, via: 'Representative declined sale' });
                     return;
                 }
-                const x = yield execute({ uid: r.uid, T: r.ticker, side: 'SELL', qty: r.qty, via: 'Approved by ' + (r.rep || 'representative'), rep: true });
+                yield ref.update({ status: 'processing' });
+                let x;
+                try {
+                    x = yield execute({ uid: r.uid, T: r.ticker, side: 'SELL', qty: r.qty, via: 'Approved by ' + (r.rep || 'representative'), rep: true });
+                }
+                catch (e) {
+                    yield ref.update({ status: 'scheduled' });
+                    throw e;
+                }
                 yield ref.update({ status: 'completed', fill: x.px, dt: Date.now() });
                 say('cm_' + r.ticker, `Sale approved: ${r.qty} shares sold at ${$(x.px)}. Price is now ${$(x.np)}.`, true);
                 say('cm_staff', `Sale approved: ${name(r.uid)} sold ${r.qty} ${r.ticker} at ${$(x.px)}.`, true);
@@ -2502,24 +2585,21 @@ No<\/textarea><\/label>
     }
     function subscribe(T, q) {
         return __awaiter(this, void 0, void 0, function* () {
-            var _a;
             const i = S.ipos[T];
             if (!i)
                 return;
-            const cost = r2(q * i.price), a = me();
-            if (q < 1)
+            const cost = r2(q * i.price);
+            if (!(q >= 1) || q !== Math.floor(q))
                 return say('im_' + T, 'Request at least 1 share.', false);
-            if (a.cash < cost)
-                return say('im_' + T, `That needs ${$(cost)} and you have ${$(a.cash)}.`, false);
             try {
-                const as = yield S.db.doc('accounts/' + S.uid).get();
-                const ac = clone(as.data());
-                if (ac.cash < cost)
-                    throw Error('Not enough cash.');
-                ac.cash = r2(ac.cash - cost);
-                yield S.db.doc('accounts/' + S.uid).set(ac);
-                const cur = ((_a = i.subs) === null || _a === void 0 ? void 0 : _a[S.uid]) || { q: 0, paid: 0 };
-                yield S.db.doc('ipos/' + T).update({ subs: { [S.uid]: { q: cur.q + q, paid: r2(cur.paid + cost) } } });
+                const cur = yield S.db.doc('accounts/' + S.uid).fetch(), cash = +((cur.data() || {}).cash) || 0;
+                if (cash < cost)
+                    return say('im_' + T, `That needs ${$(cost)} and you have ${$(cash)}.`, false);
+                const ip = yield S.db.doc('ipos/' + T).fetch();
+                if (!ip.exists || ip.data().status !== 'open' || Date.now() > ip.data().closes)
+                    return say('im_' + T, 'This offering is closed.', false);
+                yield S.db.doc('accounts/' + S.uid).update({ cash: inc(-cost) });
+                yield S.db.doc('ipos/' + T).update({ ['subs/' + S.uid + '/q']: inc(q), ['subs/' + S.uid + '/paid']: inc(cost) });
                 yield log({ kind: 'IPO-SUB', ticker: T, qty: q, price: i.price });
                 say('im_' + T, `Requested ${q} shares. ${$(cost)} is held until listing.`, true);
             }
@@ -2528,21 +2608,23 @@ No<\/textarea><\/label>
             }
         });
     }
-    function refund(uid, amt) {
-        return __awaiter(this, void 0, void 0, function* () { if (!(amt > 0))
-            return; const as = yield S.db.doc('accounts/' + uid).get(); if (!as.exists)
-            return; const a = clone(as.data()); a.cash = r2(a.cash + amt); yield S.db.doc('accounts/' + uid).set(a); });
-    }
     function unsub(T) {
-        return __awaiter(this, void 0, void 0, function* () { var _a; const i = S.ipos[T], v = (_a = i === null || i === void 0 ? void 0 : i.subs) === null || _a === void 0 ? void 0 : _a[S.uid]; if (!(v === null || v === void 0 ? void 0 : v.q))
-            return; try {
-            yield S.db.doc('ipos/' + T).update({ subs: { [S.uid]: { q: 0, paid: 0 } } });
-            yield refund(S.uid, v.paid);
-            yield log({ kind: 'CANCEL', ticker: T, qty: v.q, via: 'IPO request withdrawn' });
-        }
-        catch (_b) {
-            say('im_' + T, 'Could not cancel.', false);
-        } });
+        return __awaiter(this, void 0, void 0, function* () {
+            try {
+                const ref = S.db.doc('ipos/' + T), ip = yield ref.fetch();
+                if (!ip.exists)
+                    return;
+                const v = ((ip.data().subs || {})[S.uid]) || {};
+                if (!(v.q > 0))
+                    return;
+                yield ref.update({ ['subs/' + S.uid]: { q: 0, paid: 0 } });
+                yield refund(S.uid, v.paid);
+                yield log({ kind: 'CANCEL', ticker: T, qty: v.q, via: 'IPO request withdrawn' });
+            }
+            catch (e) {
+                say('im_' + T, 'Could not cancel.', false);
+            }
+        });
     }
     function launchIPO(T) {
         return __awaiter(this, void 0, void 0, function* () {
@@ -2550,34 +2632,25 @@ No<\/textarea><\/label>
                 return say('cm_' + T, 'Only Ānanda employees can list an IPO.', false);
             const ref = S.db.doc('ipos/' + T);
             try {
-                const l = yield ref.acquire({ holder: S.uid, ttlMs: 60000 });
-                if (!l.acquired)
-                    return;
-                const s = yield ref.get();
+                const s = yield ref.fetch();
                 if (!s.exists)
                     return;
                 const ip = s.data();
                 if (ip.status !== 'open')
                     return;
-                if ((yield S.db.doc('companies/' + T).get()).exists)
+                if ((yield S.db.doc('companies/' + T).fetch()).exists)
                     throw Error(`${T} is already trading.`);
+                yield ref.update({ status: 'listing' });
                 const subs = Object.entries(ip.subs || {}).filter(([, v]) => v.q > 0), R = subs.reduce((x, [, v]) => x + v.q, 0), fill = R > ip.offered ? ip.offered / R : 1;
                 let sold = 0;
                 for (const [uid, v] of subs) {
                     const alloc = Math.floor(v.q * fill), cost = r2(alloc * ip.price), back = r2(v.paid - cost);
-                    const as = yield S.db.doc('accounts/' + uid).get();
-                    if (!as.exists)
+                    if (!S.accounts[uid])
                         continue;
-                    const a = clone(as.data());
-                    a.holdings = a.holdings || {};
-                    if (alloc > 0) {
-                        const h = a.holdings[T] || { q: 0, c: 0 };
-                        h.q += alloc;
-                        h.c = r2(h.c + cost);
-                        a.holdings[T] = h;
-                    }
-                    a.cash = r2(a.cash + back);
-                    yield S.db.doc('accounts/' + uid).set(a);
+                    if (alloc > 0)
+                        yield S.db.doc('accounts/' + uid).update({ ['holdings/' + T + '/q']: inc(alloc), ['holdings/' + T + '/c']: inc(cost) });
+                    if (back > 0)
+                        yield refund(uid, back);
                     sold += alloc;
                 }
                 const open = r2(ipoOpen(ip, R)), now = Date.now();
@@ -2593,9 +2666,9 @@ No<\/textarea><\/label>
     }
     function cancelIPO(T) {
         return __awaiter(this, void 0, void 0, function* () { const ref = S.db.doc('ipos/' + T); try {
-            const s = yield ref.get();
+            const s = yield ref.fetch();
             const ip = s.data();
-            if (ip.status !== 'open')
+            if (!ip || ip.status !== 'open')
                 return;
             yield ref.update({ status: 'withdrawn' });
             for (const [uid, v] of Object.entries(ip.subs || {}))
@@ -2693,104 +2766,111 @@ No<\/textarea><\/label>
             }
             return;
         }
+        if (b.dataset.busy)
+            return;
+        b.dataset.busy = '1';
         b.disabled = true;
-        try {
-            if (act === 'open') {
-                yield S.db.doc('accounts/' + S.uid).set({ cash: START, holdings: {}, watch: [], created: Date.now() });
-                yield log({ kind: 'OPEN', price: START });
-            }
-            if (act === 'watch') {
-                const T = route().slice(2).toUpperCase(), w = new Set(me().watch || []);
-                w.has(T) ? w.delete(T) : w.add(T);
-                yield S.db.doc('accounts/' + S.uid).update({ watch: [...w] });
-            }
-            if (act === 'cancel-order') {
-                yield S.db.doc('orders/' + b.dataset.id).update({ status: 'cancelled' });
-                const o = S.orders.find(x => x.id === b.dataset.id);
-                yield log({ kind: 'CANCEL', ticker: o === null || o === void 0 ? void 0 : o.ticker, qty: o === null || o === void 0 ? void 0 : o.qty, via: 'Order cancelled' });
-            }
-            if (act === 'cancel-req') {
-                yield S.db.doc('requests/' + b.dataset.id).update({ status: 'cancelled' });
-            }
-            if (act === 'rep-approve')
-                yield repDecide(b.dataset.id, true);
-            if (act === 'rep-decline')
-                yield repDecide(b.dataset.id, false);
-            if (act === 'ipo-unsub')
-                yield unsub(b.dataset.t);
-            if (act === 'ipo-launch')
-                yield launchIPO(b.dataset.t);
-            if (act === 'ipo-approve')
-                yield approveIPO(b.dataset.t);
-            if (act === 'ipo-reject')
-                yield rejectIPO(b.dataset.t);
-            if (act === 'delist') {
-                if (b.dataset.sure) {
-                    yield delist(b.dataset.t);
+        /* money actions run one at a time on this phone, and a button can't fire twice */
+        yield queue(() => __awaiter(this, void 0, void 0, function* () {
+            try {
+                if (act === 'open') {
+                    yield S.db.doc('accounts/' + S.uid).set({ cash: START, holdings: {}, watch: [], created: Date.now() });
+                    yield log({ kind: 'OPEN', price: START });
                 }
-                else {
-                    b.dataset.sure = '1';
-                    b.textContent = 'Tap again to delist';
-                    setTimeout(() => { b.textContent = 'Delist'; delete b.dataset.sure; }, 4000);
-                    return;
+                if (act === 'watch') {
+                    const T = route().slice(2).toUpperCase(), w = new Set(me().watch || []);
+                    w.has(T) ? w.delete(T) : w.add(T);
+                    yield S.db.doc('accounts/' + S.uid).update({ watch: [...w] });
+                }
+                if (act === 'cancel-order') {
+                    yield S.db.doc('orders/' + b.dataset.id).update({ status: 'cancelled' });
+                    const o = S.orders.find(x => x.id === b.dataset.id);
+                    yield log({ kind: 'CANCEL', ticker: o === null || o === void 0 ? void 0 : o.ticker, qty: o === null || o === void 0 ? void 0 : o.qty, via: 'Order cancelled' });
+                }
+                if (act === 'cancel-req') {
+                    yield S.db.doc('requests/' + b.dataset.id).update({ status: 'cancelled' });
+                }
+                if (act === 'rep-approve')
+                    yield repDecide(b.dataset.id, true);
+                if (act === 'rep-decline')
+                    yield repDecide(b.dataset.id, false);
+                if (act === 'ipo-unsub')
+                    yield unsub(b.dataset.t);
+                if (act === 'ipo-launch')
+                    yield launchIPO(b.dataset.t);
+                if (act === 'ipo-approve')
+                    yield approveIPO(b.dataset.t);
+                if (act === 'ipo-reject')
+                    yield rejectIPO(b.dataset.t);
+                if (act === 'delist') {
+                    if (b.dataset.sure) {
+                        yield delist(b.dataset.t);
+                    }
+                    else {
+                        b.dataset.sure = '1';
+                        b.textContent = 'Tap again to delist';
+                        setTimeout(() => { b.textContent = 'Delist'; delete b.dataset.sure; }, 4000);
+                        return;
+                    }
+                }
+                if (act === 'ipo-cancel')
+                    yield cancelIPO(b.dataset.t);
+                if (act === 'bet-resolve')
+                    yield resolveBoard(b.dataset.id, +b.dataset.o);
+                if (act === 'bet-void')
+                    yield voidBoard(b.dataset.id);
+                if (act === 'bet-approve')
+                    yield approveBoard(b.dataset.id);
+                if (act === 'bet-remove') {
+                    if (b.dataset.sure) {
+                        yield removeBoard(b.dataset.id);
+                    }
+                    else {
+                        b.dataset.sure = '1';
+                        b.textContent = 'Tap again to remove';
+                        setTimeout(() => { delete b.dataset.sure; }, 4000);
+                        return;
+                    }
+                }
+                if (act === 'wd-approve')
+                    yield decideWithdrawal(b.dataset.id, true);
+                if (act === 'wd-decline')
+                    yield decideWithdrawal(b.dataset.id, false);
+                if (act === 'wd-cancel')
+                    yield decideWithdrawal(b.dataset.id, null);
+                if (act === 'dep-decline') {
+                    yield S.db.doc('deposits/' + b.dataset.id).update({ status: 'declined' });
+                }
+                if (act === 'dep-cancel') {
+                    yield S.db.doc('deposits/' + b.dataset.id).update({ status: 'cancelled' });
+                }
+                if (act === 'emp-remove') {
+                    try {
+                        SOLO.auth.setEmployee(b.dataset.u, false);
+                        render();
+                    }
+                    catch (err) {
+                        say('empmsg', err.message, false);
+                    }
+                }
+                if (act === 'signout') {
+                    SOLO.auth.signOut();
+                    location.hash = '';
+                    location.reload();
                 }
             }
-            if (act === 'ipo-cancel')
-                yield cancelIPO(b.dataset.t);
-            if (act === 'bet-resolve')
-                yield resolveBoard(b.dataset.id, +b.dataset.o);
-            if (act === 'bet-void')
-                yield voidBoard(b.dataset.id);
-            if (act === 'bet-approve')
-                yield approveBoard(b.dataset.id);
-            if (act === 'bet-remove') {
-                if (b.dataset.sure) {
-                    yield removeBoard(b.dataset.id);
-                }
-                else {
-                    b.dataset.sure = '1';
-                    b.textContent = 'Tap again to remove';
-                    setTimeout(() => { delete b.dataset.sure; }, 4000);
-                    return;
-                }
-            }
-            if (act === 'wd-approve')
-                yield decideWithdrawal(b.dataset.id, true);
-            if (act === 'wd-decline')
-                yield decideWithdrawal(b.dataset.id, false);
-            if (act === 'wd-cancel')
-                yield decideWithdrawal(b.dataset.id, null);
-            if (act === 'dep-decline') {
-                yield S.db.doc('deposits/' + b.dataset.id).update({ status: 'declined' });
-            }
-            if (act === 'dep-cancel') {
-                yield S.db.doc('deposits/' + b.dataset.id).update({ status: 'cancelled' });
-            }
-            if (act === 'emp-remove') {
-                try {
-                    SOLO.auth.setEmployee(b.dataset.u, false);
+            catch (err) {
+                if (err.code === 'invalid_argument' && act === 'open') {
+                    S.canWrite = false;
                     render();
                 }
-                catch (err) {
-                    say('empmsg', err.message, false);
-                }
+                console.warn(err);
             }
-            if (act === 'signout') {
-                SOLO.auth.signOut();
-                location.hash = '';
-                location.reload();
+            finally {
+                b.disabled = false;
+                delete b.dataset.busy;
             }
-        }
-        catch (err) {
-            if (err.code === 'invalid_argument' && act === 'open') {
-                S.canWrite = false;
-                render();
-            }
-            console.warn(err);
-        }
-        finally {
-            b.disabled = false;
-        }
+        }));
     }));
     app.addEventListener('input', e => { const id = e.target.id; if (id === 'q') {
         S.q = e.target.value;
@@ -2812,14 +2892,14 @@ No<\/textarea><\/label>
     } if (['cT', 'cS'].includes(id))
         calc(); });
     app.addEventListener('submit', e => { e.preventDefault(); const f = e.target; if (f.id === 'ticket')
-        submitTicket(); if (f.id === 'repf')
-        repRequest(f); if (f.id === 'ipof')
+        queue(submitTicket); if (f.id === 'repf')
+        queue(() => repRequest(f)); if (f.id === 'ipof')
         fileIPO(f); if (f.id === 'betf')
         fileBoard(f); if (f.id === 'authf')
         authSubmit(f); if (f.id === 'depf')
         requestDeposit(f); if (f.id === 'wdf')
-        requestWithdrawal(f); if (f.id === 'givef')
-        giveMoney(f); if (f.id === 'renf') {
+        queue(() => requestWithdrawal(f)); if (f.id === 'givef')
+        queue(() => giveMoney(f)); if (f.id === 'renf') {
         const o = f.ru.value, nu = f.rnu.value.trim() || o, nn = f.rnn.value.trim();
         say('renmsg', 'Renaming… this can take a few seconds.', true);
         renameUser(o, nu, nn).then(() => { say('renmsg', `Done. @${o} is now @${nu.toLowerCase()}${nn ? ' (' + nn + ')' : ''}.`, true); f.reset(); }).catch(err => say('renmsg', err.message || 'Could not rename.', false));
@@ -2836,10 +2916,10 @@ No<\/textarea><\/label>
             say('empmsg', err.message, false);
         }
     } if (f.classList.contains('depf'))
-        approveDeposit(f.dataset.id, f); if (f.classList.contains('wagerf'))
-        placeBet(f.dataset.id, f); if (f.classList.contains('subf')) {
+        queue(() => approveDeposit(f.dataset.id, f)); if (f.classList.contains('wagerf'))
+        queue(() => placeBet(f.dataset.id, f)); if (f.classList.contains('subf')) {
         const T = f.dataset.t;
-        subscribe(T, Math.floor(+f.querySelector('input').value || 0));
+        queue(() => subscribe(T, Math.floor(+f.querySelector('input').value || 0)));
     } });
     function ipoPrev() { const f = document.getElementById('ipof'), el = document.getElementById('ipoPrev'); if (!f || !el)
         return; const v = +f.val.value || 0, sh = +f.shares.value || 0, of = +f.offered.value || 0, p = sh ? v / sh : 0; el.innerHTML = `IPO price <b class="mono" style="color:var(--ink)">${$(p)}<\/b> per share · selling ${sh ? (of / sh * 100).toFixed(1) : 0}% of the company · raising ${big(p * of)}`; }
@@ -2912,7 +2992,7 @@ No<\/textarea><\/label>
         });
     }
     let rt = 0;
-    const soon = () => { clearTimeout(rt); rt = setTimeout(() => { render(); resolveNames(); staffAlerts(); autoClean(); cleanupTest(); resetOnce(); promoJobs(); promoPopup(); renameOnce(); rickFix(); parApprove(); }, 80); };
+    const soon = () => { clearTimeout(rt); rt = setTimeout(() => { render(); resolveNames(); staffAlerts(); autoClean(); cleanupTest(); resetOnce(); promoJobs(); promoPopup(); renameOnce(); rickFix(); parApprove(); capClamp(); }, 80); };
     setTimeout(() => { if (!S.loaded) {
         S.stale = true;
         render();
