@@ -527,7 +527,7 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
 };
 (function () {
     /* ================= CONSTANTS ================= */
-    const BUILD = '1795898728';
+    const BUILD = '1795899213';
     const START = 0, WDLIM = 50000, SHARECAP = 450000, CASHCAP = 20000000, DAY = 864e5;
     const TF = { '1D': [DAY, 96], '5D': [5 * DAY, 110], '1M': [30 * DAY, 120], '1Y': [365 * DAY, 150] };
     const TFL = { '1D': '1 Day', '5D': '5 Day', '1M': '1 Month', '1Y': '1 Year' };
@@ -1030,7 +1030,7 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
     }
     const openAcct = () => !S.db ? `<div class="card pad"><h3>Sign in to trade<\/h3><p class="mut">Open this page while signed in to get an investor account.<\/p><\/div>`
         : !S.canWrite ? `<div class="card pad"><h3>View-only access<\/h3><p class="mut">You can watch the market, but your access doesn't allow trading. Ask the owner for Contributor access.<\/p><\/div>`
-            : `<div class="card pad"><h2>Open your investor account<\/h2><p class="mut">Start with ${$(START)} in play money. Your account, trades and orders are all recorded in the system ledger.<\/p><button class="pri" data-act="open">Open account<\/button><\/div>`;
+            : `<div class="card pad"><h2>Open your investor account<\/h2><p class="mut">Start with ${$(START)} in Bloxburg money. Your account, trades and orders are all recorded in the system ledger.<\/p><button class="pri" data-act="open">Open account<\/button><\/div>`;
     function stockRow(c, extra = '') { const T = c.ticker, d = moveOf(T); return `<a class="li" href="#s-${esc(T.toLowerCase())}"><span class="tk">${esc(T)}<\/span><span class="grow"><b>${esc(c.name)}<\/b><small>${extra || esc(c.sector)}<\/small><\/span>${spark(T)}<span class="rt"><b data-px="${esc(T)}">${$(live(T))}<\/b><small><span class="cbox ${cls(d)}" data-ch="${esc(T)}">${sg(d * 100)}<\/span><\/small><\/span><\/a>`; }
     /* ---------- LOGIN / WELCOME PAGE ---------- */
     function landing() {
@@ -1038,7 +1038,7 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
         const f = IDX[0].f, v = f(Date.now()), p = f(Date.now() - DAY), ch = v && p ? v / p - 1 : 0, tab = S.authTab || 'in';
         return `<section class="hero"><svg class="herobg" id="herobg" preserveAspectRatio="none" viewBox="0 0 1000 400"><\/svg>
    <div class="herogrid"><div class="herocopy"><div class="wm big-wm"><b>ĀNANDA CAPITAL<\/b><\/div>
-     <h1>Invest in what's next.<\/h1><p>Trade the B40, back new companies at their IPO and bet on how things turn out. Everything runs on play money.<\/p>
+     <h1>Invest in what's next.<\/h1><p>Trade the B40, back new companies at their IPO and bet on how things turn out. Everything runs on Bloxburg money.<\/p>
      <p class="heroidx"><span class="mut">B40 index<\/span> <b class="mono">${n2(v)}<\/b> <span class="${cls(ch)}">${sg(ch * 100)} today<\/span><\/p><\/div>
    <div class="authcard"><div class="seg" style="margin:0 0 16px"><button data-auth="in" class="${tab === 'in' ? 'on' : ''}">Sign in<\/button><button data-auth="up" class="${tab === 'up' ? 'on' : ''}">Create account<\/button><\/div>${tab === 'emp' ? '<p style="margin:-4px 0 12px;font-weight:700">Employee sign in<\/p>' : ''}
      <form novalidate id="authf" class="form">${tab === 'up' ? `<label>Your name<input name="dn" required maxlength="40" autocomplete="name" placeholder="Glenn Bourbon"><\/label>` : ''}
@@ -1095,7 +1095,7 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
     function termsBody() {
         const sec = (t, a) => `<h3 style="margin:18px 0 6px">${t}<\/h3><ul>${a.map(x => `<li>${x}<\/li>`).join('')}<\/ul>`;
         return `<p class="mut">Updated ${TOSDATE}. By using Ānanda Capital you agree to these rules.<\/p>
-  ${sec('The basics', ['Ānanda runs on play money. Nothing here is real money, real stock or investment advice.', 'Companies are created by members, not the real companies with those names.', 'Accounts start at $0. Money is added by an Ānanda representative after a deposit meeting.', 'One account per person. Don’t reuse a password from another site.'])}
+  ${sec('The basics', ['Ānanda runs on Bloxburg money. Nothing here is real-world money, real stock or investment advice.', 'Companies are created by members, not the real companies with those names.', 'Accounts start at $0. Money is added by an Ānanda representative after a deposit meeting.', 'One account per person. Don’t reuse a password from another site.'])}
   ${sec('Caps and limits', ['Accounts can hold up to <b>$20,000,000<\/b> in cash. Anything over that isn’t added.', 'Withdrawals: up to <b>$50,000 a day<\/b>.', '10 buys a day per stock in each size range (1–15, 16–150, 151–1,500, 1,501–15,000 shares). Buys over 15,000 shares are unlimited.', 'Companies can have at most <b>450,000 shares<\/b>, and you can’t buy more shares than exist.', 'Some stocks (like GNS) can only be sold after a meeting with a representative.', 'Index funds: up to <b>$1,000,000<\/b> invested per account, sellable 24 hours after your last buy.'])}
   ${sec('How prices move', ['Buying pushes a price up and selling pushes it down, based on how much of the company the trade is and how many people hold it. More holders means smaller moves.', 'Big orders fill at the average price they move through, not the starting price.', 'Selling shares drops the price at least as much as those shares raised it when bought, so buying and selling back never makes free money.', '<b>Crash limit:<\/b> a sale can’t drop a stock more than 20% below its price 24 hours ago, or below half its listing price.', '<b>Recovery:<\/b> after a sell-off, the price recovers toward where it was (half the gap every 2 hours). If it fell more than 15%, it recovers two times slower.', 'A small shared market rhythm also moves every price a few percent.'])}
   ${sec('Indices and funds', ['B40 = the 40 biggest companies. Ānanda Total = every company. Ānanda Tech = tech companies. Small Caps = companies under $1 billion. Each company counts equally.', 'You can buy shares of each index (B40, ATOT, ATEC, ASMC), priced around $25,000. Fund prices use the 24-hour average, so short pumps can’t move them.'])}
@@ -2497,7 +2497,7 @@ No<\/textarea><\/label>
    ${it('get-app', 'Get the app', 'Add Ānanda Capital to your home screen')}
    ${it('terms', 'Terms of Service', 'Every cap, limit and calculation, and how the system works')}
    ${it('ledger', 'System ledger', 'Every account, order, trade, IPO and listing on the exchange')}
-   ${it('bets', 'Betting boards', 'Bet play money on outcomes, or file your own board')}
+   ${it('bets', 'Betting boards', 'Bet Bloxburg money on outcomes, or file your own board')}
    ${it('how', 'How prices move', 'The formula behind every rise and fall, with a calculator')}<\/div><\/section>
    <section class="card pad"><h2>Your login<\/h2><p class="mut" style="margin:6px 0 12px">Signed in as <b style="color:var(--ink)">${esc(name(S.uid))}<\/b> (@${esc(String(S.uid).replace(/^u:/, ''))})<\/p><button data-act="signout">Sign out<\/button><\/section>
    <section class="card pad"><h2>About Ānanda Capital<\/h2><p class="note"><span class="livedot"><\/span>Version ${BUILD.slice(-4)} · shared database<\/p><p class="mut">Everyone trades in one shared market: accounts, orders, trades and listings from every phone are stored in one system.<\/p><\/section><\/div>`;
