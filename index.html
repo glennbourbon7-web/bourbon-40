@@ -528,7 +528,7 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
 };
 (function () {
     /* ================= CONSTANTS ================= */
-    const BUILD = '1795899830';
+    const BUILD = '1795900065';
     const START = 0, WDLIM = 50000, SHARECAP = 450000, CASHCAP = 20000000, DAY = 864e5;
     const TF = { '1D': [DAY, 96], '5D': [5 * DAY, 110], '1M': [30 * DAY, 120], '1Y': [365 * DAY, 150] };
     const TFL = { '1D': '1 Day', '5D': '5 Day', '1M': '1 Month', '1Y': '1 Year' };
@@ -2000,6 +2000,39 @@ No<\/textarea><\/label>
         });
     }
     /* ---------- DETAILS PANEL (employees): everything about a filing and the person behind it ---------- */
+    /* ---------- FULL ACCOUNT STATEMENT (employees) ---------- */
+    function acctFigures(uid) {
+        const a = S.accounts[uid] || {}, rs = a.resetAt || 0;
+        const hold = Object.entries(a.holdings || {}).filter(([T, h]) => h && h.q > 0 && S.companies[T]).map(([T, h]) => { const p = live(T) || 0, v = h.q * p, d = dayChg(T); return { T, q: h.q, c: h.c || 0, p, v, g: v - (h.c || 0), day: v * (d / (1 + d)) }; });
+        const funds = fundsOf(a).map(([id, f]) => { const p = fundPx(id) || 0, p0 = fundPx(id, Date.now() - DAY) || p, v = f.q * p; return { T: FUNDT[id], q: f.q, c: f.c || 0, p, v, g: v - (f.c || 0), day: f.q * (p - p0) }; });
+        const stocks = hold.reduce((x, h) => x + h.v, 0), fundsV = funds.reduce((x, h) => x + h.v, 0), cash = +a.cash || 0;
+        const ipoHeld = Object.values(S.ipos).filter(i => i.status === 'open' || i.status === 'review').reduce((x, i) => x + ((i.subs && i.subs[uid] && i.subs[uid].paid) || 0), 0);
+        const betHeld = Object.values(S.bets).filter(b => b.status === 'open' || b.status === 'review').reduce((x, b) => x + Object.values((b.wagers && b.wagers[uid]) || {}).reduce((y, v) => y + (+v || 0), 0), 0);
+        const wdHeld = S.wds.filter(w => w.uid === uid && w.status === 'pending').reduce((x, w) => x + (w.amt || 0), 0);
+        const total = cash + stocks + fundsV + ipoHeld + betHeld;
+        const deposits = S.deps.filter(d => d.uid === uid && d.status === 'approved' && (d.dt || d.t || 0) > rs).reduce((x, d) => x + (d.approved || 0), 0);
+        const gifts = S.ledger.filter(l => l.uid === uid && l.kind === 'DEPOSIT' && /^Added by/.test(l.via || '') && l.t > rs).reduce((x, l) => x + (l.price || 0), 0);
+        const bonus = a.promo && a.promo.status !== 'expired' ? (a.promo.amt || 0) : 0, start = +a.base || 0;
+        const withdrawn = S.wds.filter(w => w.uid === uid && w.status === 'paid' && w.t > rs).reduce((x, w) => x + (w.amt || 0), 0);
+        const putIn = deposits + gifts + bonus + start, profit = total + wdHeld + withdrawn - putIn;
+        const unreal = [...hold, ...funds].reduce((x, h) => x + h.g, 0), day = [...hold, ...funds].reduce((x, h) => x + h.day, 0);
+        const trades = S.ledger.filter(l => l.uid === uid && ['BUY', 'SELL', 'FILL', 'REP-SALE', 'FUND-BUY', 'FUND-SELL'].includes(l.kind)).length;
+        return { a, hold, funds, stocks, fundsV, cash, ipoHeld, betHeld, wdHeld, total, deposits, gifts, bonus, start, withdrawn, putIn, profit, unreal, day, trades };
+    }
+    const pm = v => (v >= 0 ? '+' : '−') + $(Math.abs(v));
+    function acctStatement(uid) {
+        const F = acctFigures(uid), a = F.a, u = S.users[String(uid).replace(/^u:/, '')] || {}, pct = F.putIn > 0 ? F.profit / F.putIn * 100 : 0;
+        const row = h => `<div class="li" style="cursor:default"><span class="tk">${esc(h.T)}<\/span><span class="grow"><b>${h.q.toLocaleString()} sh · avg ${$(h.q ? h.c / h.q : 0)}<\/b><small>now ${$(h.p)}<\/small><\/span><span class="rt"><b>${$(h.v)}<\/b><small class="${cls(h.g)}">${pm(h.g)}${h.c > 0 ? ` (${sg(h.g / h.c * 100)})` : ''}<\/small><\/span><\/div>`;
+        const acts = S.ledger.filter(l => l.uid === uid).slice(0, 12);
+        return `<div class="big" style="font-size:30px">${$(F.total)}<\/div><p class="mut" style="margin:2px 0 12px">Total account value<\/p>
+  <div class="stats" style="margin-bottom:12px"><div><b class="${cls(F.profit)}">${pm(F.profit)}<\/b><span>Profit all time${F.putIn > 0 ? ` (${sg(pct)})` : ''}<\/span><\/div><div><b class="${cls(F.day)}">${pm(F.day)}<\/b><span>Today<\/span><\/div><div><b class="${cls(F.unreal)}">${pm(F.unreal)}<\/b><span>Unrealized gain<\/span><\/div><\/div>
+  <h3 style="margin:14px 0 8px">Where the money is<\/h3>${kv([['Cash', $(F.cash)], ['Stocks', $(F.stocks)], ['Index funds', $(F.fundsV)], ['Held for IPO requests', $(F.ipoHeld)], ['In open bets', $(F.betHeld)], ['Pending withdrawals', $(F.wdHeld)]])}
+  <h3 style="margin:14px 0 8px">Money in and out<\/h3>${kv([['Deposits approved', $(F.deposits)], ['Added by employees', $(F.gifts)], ['Welcome bonus', $(F.bonus)], ['Starting balance', $(F.start)], ['Total put in', $(F.putIn)], ['Withdrawals paid', $(F.withdrawn)], ['Profit (value + withdrawn − put in)', pm(F.profit)]])}
+  <h3 style="margin:14px 0 8px">Holdings<\/h3>${F.hold.length || F.funds.length ? `<div class="list">${F.hold.map(row).join('')}${F.funds.map(row).join('')}<\/div>` : '<p class="mut">No holdings.<\/p>'}
+  <h3 style="margin:14px 0 8px">Account<\/h3>${kv([['Username', '@' + String(uid).replace(/^u:/, '')], ['Employee', u.emp ? 'Yes' : 'No'], ['Opened', a.created ? when(a.created) : '—'], ['Last sign-in', u.last ? when(u.last) : '—'], ['Trades on record', String(F.trades)], ['Agreed to terms', a.tos ? when(a.tos.t) : 'Not yet']])}
+  <h3 style="margin:14px 0 8px">Recent activity<\/h3>${acts.length ? `<div class="list">${acts.map(l => `<div class="li" style="cursor:default"><span class="grow"><b>${esc(l.kind)}${l.ticker ? ' ' + esc(l.ticker) : ''}${l.qty ? ' · ' + Number(l.qty).toLocaleString() + ' sh' : ''}<\/b><small>${esc(l.via || '')} · ${esc(when(l.t))}<\/small><\/span><span class="rt"><b>${l.total ? $(l.total) : l.price ? $(l.price) : ''}<\/b><\/span><\/div>`).join('')}<\/div>` : '<p class="mut">Nothing yet.<\/p>'}
+  <p class="note" style="margin-top:10px">Profit counts deposits and gifts from the last account reset. The activity log keeps the most recent 300 entries site-wide.<\/p>`;
+    }
     function acctCard(uid) {
         const a = S.accounts[uid] || {}, u = S.users[String(uid).replace(/^u:/, '')] || {};
         let inv = 0;
@@ -2050,7 +2083,7 @@ No<\/textarea><\/label>
             return `<p class="pill bl" style="display:inline-block">${esc(r.status)}<\/p><h2 style="margin:8px 0 12px">Sale request: ${Number(r.qty).toLocaleString()} ${esc(r.ticker)}<\/h2>${kv([['Stock', r.ticker + ' · ' + ((S.companies[r.ticker] || {}).name || '')], ['Shares to sell', Number(r.qty).toLocaleString()], ['Shares they own', (h.q || 0).toLocaleString()], ['Price now', $(p)], ['Worth about', $(r.qty * p)], ['Their average cost', h.q ? $(h.c / h.q) : '—'], ['Meeting time', when(r.slot)], ['Representative', r.rep], ['Note', r.note], ['Requested', when(r.t)]])}${acctCard(r.uid)}`;
         }
         if (k === 'acct')
-            return `<h2 style="margin:0 0 4px">${esc(name(id))}<\/h2>${acctCard(id)}`;
+            return `<h2 style="margin:0 0 4px">${esc(name(id))}<\/h2>${acctStatement(id)}`;
         if (k === 'promo')
             return promoCard(me()) || '<p class="mut">No bonus on this account.<\/p>';
         return '';
@@ -2485,7 +2518,7 @@ No<\/textarea><\/label>
    ${sec('IPOs', ipo.length, ipo.length ? `<div class="list">${ipo.map(ipoRow).join('')}<\/div>` : '<div class="empty">No open IPOs.<\/div>')}
    ${sec('Betting boards', toSettle.length, toSettle.length ? `<div class="list">${toSettle.map(betRow).join('')}<\/div>` : `<div class="empty">No open betting boards.<\/div>`)}
    <div class="msg" id="cm_staff"><\/div><\/div>
-  <div class="stackc"><section class="card"><div class="ch-h"><h2>All accounts<\/h2><span class="note">${accts.length}<\/span><\/div>${accts.length ? `<div class="list">${accts.map(x => `<div class="li" style="cursor:default"><span class="grow"><b>${esc(name(x.id))}<\/b><small>@${esc(String(x.id).replace(/^u:/, ''))} · withdrew ${$(wdToday(x.id))} today<\/small><\/span><span class="rt"><b class="mono">${$(x.a.cash + x.v)}<\/b><small class="mut">${$(x.a.cash)} cash<\/small><\/span><\/div>`).join('')}<\/div>` : '<div class="empty">No accounts yet.<\/div>'}<\/section>
+  <div class="stackc"><section class="card"><div class="ch-h"><h2>All accounts<\/h2><span class="note">${accts.length} · tap one for the full statement<\/span><\/div>${accts.length ? `<div class="list">${accts.map(x => { const F = acctFigures(x.id); return `<a class="li" href="#" data-act="details" data-k="acct" data-id="${esc(x.id)}"><span class="grow"><b>${esc(name(x.id))}<\/b><small>@${esc(String(x.id).replace(/^u:/, ''))} · ${$(F.cash)} cash · withdrew ${$(wdToday(x.id))} today<\/small><\/span><span class="rt"><b class="mono">${$(F.total)}<\/b><small class="${cls(F.profit)}">${pm(F.profit)} profit<\/small><\/span><span class="chev"><\/span><\/a>`; }).join('')}<\/div>` : '<div class="empty">No accounts yet.<\/div>'}<\/section>
    <section class="card"><div class="ch-h"><h2>Logins<\/h2><span class="note">${Object.keys(S.users).length} accounts<\/span><\/div>
     <div class="list">${Object.entries(S.users).sort((x, y) => (y[1].last || y[1].created || 0) - (x[1].last || x[1].created || 0)).map(([un, u]) => `<form novalidate class="li pwf" data-u="${esc(un)}" style="cursor:default;flex-wrap:wrap;gap:8px"><span class="grow" style="min-width:160px"><b>${esc(u.name || un)}${u.emp ? ' <span class="pill gr">employee<\/span>' : ''}<\/b><small>@${esc(un)} · ${u.last ? 'last signed in ' + esc(when(u.last)) : 'never signed in'}${u.reset ? ' · reset ' + esc(when(u.reset)) : ''}<\/small><\/span><input name="np_${esc(un)}" type="text" autocomplete="off" autocapitalize="none" placeholder="New password" style="width:150px"><button class="sm-b">Reset password<\/button><\/form>`).join('')}<\/div><div class="msg" id="pwmsg" style="margin:0 18px 14px"><\/div><\/section>
    <section class="card"><div class="ch-h"><h2><span class="livedot"><\/span>Sign-in log<\/h2><span class="note">latest 30<\/span><\/div>${S.logins.length ? `<div class="list">${S.logins.slice(0, 30).map(l => `<div class="li" style="cursor:default"><span class="side ${l.ok ? 'up' : 'dn'}">${l.ok ? 'OK' : 'FAILED'}<\/span><span class="grow"><b>@${esc(l.un)}<\/b><small>${esc(l.why || '')} · ${esc(l.dev || '')}<\/small><\/span><span class="rt"><small class="mut">${esc(when(l.t))}<\/small><\/span><\/div>`).join('')}<\/div>` : '<div class="empty">No sign-ins yet.<\/div>'}<\/section>
