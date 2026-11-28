@@ -528,7 +528,7 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
 };
 (function () {
     /* ================= CONSTANTS ================= */
-    const BUILD = '1795900065';
+    const BUILD = '1795900213';
     const START = 0, WDLIM = 50000, SHARECAP = 450000, CASHCAP = 20000000, DAY = 864e5;
     const TF = { '1D': [DAY, 96], '5D': [5 * DAY, 110], '1M': [30 * DAY, 120], '1Y': [365 * DAY, 150] };
     const TFL = { '1D': '1 Day', '5D': '5 Day', '1M': '1 Month', '1Y': '1 Year' };
@@ -548,7 +548,7 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
     const r2 = n => Math.round(n * 100) / 100;
     const clone = o => JSON.parse(JSON.stringify(o || {}));
     const when = t => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-    const L = () => Object.values(S.companies).sort((a, b) => a.ticker.localeCompare(b.ticker));
+    const L = () => Object.values(S.companies).filter(c => !c.pending).sort((a, b) => a.ticker.localeCompare(b.ticker));
     const me = () => S.uid && S.accounts[S.uid];
     const owns = x => !!x && !!S.uid && (x.owner === S.uid || (x.owner === 'artifact-owner' && S.isOwner));
     const holders = T => Object.values(S.accounts).filter(a => { var _a, _b; return (((_b = (_a = a.holdings) === null || _a === void 0 ? void 0 : _a[T]) === null || _b === void 0 ? void 0 : _b.q) || 0) > 0; }).length;
@@ -1340,12 +1340,16 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
     const moveOf = T => { const m = lastMove(T); return m ? m.p : dayChg(T); };
     /* ---------- STOCK DETAIL ---------- */
     function stock(T) {
-        var _a;
+        var _a, _b, _c;
         const c = S.companies[T];
         if (!c)
             return `<div class="card pad"><h2>No stock called ${esc(T)}<\/h2><p><a href="#markets">Back to markets<\/a><\/p><\/div>`;
+        if (c.pending && !S.isOwner) {
+            const h = (_b = (_a = me()) === null || _a === void 0 ? void 0 : _a.holdings) === null || _b === void 0 ? void 0 : _b[T];
+            return `<p style="margin:0 0 10px"><a href="#home" style="text-decoration:none">‹ Back<\/a><\/p><div class="card pad"><span class="tk">${esc(T)}<\/span><h2 style="margin-top:8px">${esc(c.name || T)}<\/h2><p class="mut">This company is waiting for Ānanda to approve its listing. Trading is paused until then. Your shares are safe and still count toward your account value.<\/p>${h && h.q > 0 ? `<p><b>${h.q.toLocaleString()} shares<\/b> · worth ${$(h.q * live(T))}<\/p>` : ''}<\/div>`;
+        }
         const a = me(), p = live(T), ch = chgOver(T, TF[S.stf][0]), newL = (c.since || 0) > Date.now() - TF[S.stf][0], y = stockSeries(T, '1Y', 80).map(x => x[1]);
-        const h = (_a = a === null || a === void 0 ? void 0 : a.holdings) === null || _a === void 0 ? void 0 : _a[T];
+        const h = (_c = a === null || a === void 0 ? void 0 : a.holdings) === null || _c === void 0 ? void 0 : _c[T];
         return `<p style="margin:0 0 10px"><a href="#markets" style="text-decoration:none">‹ Markets<\/a><\/p>
   <div class="cols"><div class="stackc"><section class="card"><div class="pad" style="padding-bottom:4px">
     <div style="display:flex;gap:10px;align-items:center;justify-content:space-between"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="tk">${esc(T)}<\/span><span class="note">${esc(c.sector)}${inB40(c) ? ' · B40 member' : ''}<\/span>${c.rep ? '<span class="pill bl">Sales need a representative<\/span>' : ''}<\/div>
@@ -2682,8 +2686,7 @@ No<\/textarea><\/label>
             continue;
         const ok = approvedCo(T, c, S.ipos[T]);
         c.pending = !ok;
-        if (ok || S.isOwner)
-            o[T] = c;
+        o[T] = c;
     } S.companies = o; }
     /* ================= WRITES ================= */
     S.msgs = {};
