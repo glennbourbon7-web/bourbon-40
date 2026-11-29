@@ -601,7 +601,7 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
 };
 (function () {
     /* ================= CONSTANTS ================= */
-    const BUILD = '1795905009';
+    const BUILD = '1795990812';
     const START = 0, WDLIM = 50000, SHARECAP = 450000, CASHCAP = 20000000, DAY = 864e5;
     const TF = { '1D': [DAY, 96], '5D': [5 * DAY, 110], '1M': [30 * DAY, 120], '1Y': [365 * DAY, 150] };
     const TFL = { '1D': '1 Day', '5D': '5 Day', '1M': '1 Month', '1Y': '1 Year' };
@@ -643,8 +643,43 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
         v += a * (.5 * k * Math.sin(w + p1) + .5 * Math.sin(w + p2) + .3 * k * Math.sin(w * 1.63 + p1 * 1.7));
     } return Math.exp(v); }
     const M0 = {};
+    /* ---------- FEDERAL RESERVE: releases move the whole market, recoveries bring it back ----------
+       Each release has a market reaction (%) that phases in over 2 hours. Sectors react differently.
+       A recovery lifts a share of the market's current Fed drop back up over the hours the employee picks. */
+    let FED = [];
+    const fedBeta = c => { let b = 1; if (c.sector === 'Technology')
+        b = 1.4;
+    else if (c.sector === 'Financials')
+        b = .7;
+    else if (c.sector === 'Real Estate' || c.sector === 'Utilities')
+        b = 1.2; if ((c.price || 0) * (c.shares || 0) < 1e9)
+        b *= 1.2; return b; };
+    function fedLg(c, t) {
+        let lg = 0;
+        for (const e of FED) {
+            if (!(t > e.t))
+                break;
+            const p = Math.min(1, (t - e.t) / (e.dur || 72e5));
+            if (e.kind === 'release') {
+                const sh = Math.max(-.6, Math.min(.6, (+e.shock || 0) / 100 * fedBeta(c)));
+                lg += p * Math.log(1 + sh);
+            }
+            else if (e.kind === 'recover' && lg < 0)
+                lg += p * Math.max(0, Math.min(1, (+e.frac || 0) / 100)) * (-lg);
+        }
+        return Math.max(Math.log(.3), Math.min(Math.log(3), lg));
+    }
+    /* market reaction to a release, in % (before sector sensitivity) */
+    function fedShock(r, prev) {
+        const ffr = +r.ffr, inf = +r.infl, un = +r.unemp;
+        let x = 0;
+        x += prev && isFinite(+prev.ffr) ? -(ffr - prev.ffr) * 4 : -(ffr - 3) * 1; /* rate cuts lift stocks, hikes sink them */
+        x += prev && isFinite(+prev.infl) ? -(inf - prev.infl) * 1.5 : -(inf - 2) * .6; /* high or rising inflation weighs on the market */
+        x += prev && isFinite(+prev.unemp) ? -(un - prev.unemp) * 1.5 : -(un - 4.5) * .5; /* falling unemployment helps */
+        return Math.round(Math.max(-15, Math.min(15, x)) * 100) / 100;
+    }
     function ratio(c, t) { const k = c.ticker + '|' + c.t0 + '|' + volf(c); if (M0[k] == null)
-        M0[k] = moodRaw(c, c.t0 || 0); return moodRaw(c, t) / M0[k]; }
+        M0[k] = moodRaw(c, c.t0 || 0); const f = FED.length ? Math.exp(fedLg(c, t) - fedLg(c, c.t0 || 0)) : 1; return moodRaw(c, t) / M0[k] * f; }
     function baseAt(c, t) { const h = c.hist; if (!Array.isArray(h) || !h.length || !Array.isArray(h[0]))
         return c.price; if (t < h[0][0])
         return h[0][1]; let lo = 0, hi = h.length - 1; while (lo < hi) {
@@ -1183,8 +1218,8 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
         const sec = (t, a) => `<h3 style="margin:18px 0 6px">${t}<\/h3><ul>${a.map(x => `<li>${x}<\/li>`).join('')}<\/ul>`;
         return `<p class="mut">Updated ${TOSDATE}. By using Ānanda Capital you agree to these rules.<\/p>
   ${sec('The basics', ['Ānanda runs on Bloxburg money. Nothing here is real-world money, real stock or investment advice.', 'Companies are created by members, not the real companies with those names.', 'Accounts start at $0. Money is added by an Ānanda representative after a deposit meeting.', '<b>Proof of funds is required<\/b> before any money is added to your account. At the deposit meeting you must show what your assets are worth and how much of it is liquid (cash you can actually use).', 'One account per person. Don’t reuse a password from another site.'])}
-  ${sec('Caps and limits', ['Accounts can hold up to <b>$20,000,000<\/b> in cash. Anything over that isn’t added.', 'Withdrawals: up to <b>$50,000 a day<\/b>.', '<b>Ānanda Capital only pays out profit<\/b>, meaning what your account has gained above the money you put in. It does not pay back your whole investment.', 'When you withdraw, a company you invested in can choose to take a piece of your profit from it. If it does, you pay that piece out of your withdrawal.', '10 buys a day per stock in each size range (1–15, 16–150, 151–1,500, 1,501–15,000 shares). Buys over 15,000 shares are unlimited.', 'Companies can have at most <b>450,000 shares<\/b>, and you can’t buy more shares than exist.', 'Some stocks (like GNS) can only be sold after a meeting with a representative.', 'Index funds: up to <b>$1,000,000<\/b> invested per account, sellable 24 hours after your last buy.'])}
-  ${sec('How prices move', ['Buying pushes a price up and selling pushes it down, based on how much of the company the trade is and how many people hold it. More holders means smaller moves.', 'Big orders fill at the average price they move through, not the starting price.', 'Selling shares drops the price at least as much as those shares raised it when bought, so buying and selling back never makes free money.', '<b>One trade can move a stock at most 5%.<\/b>', '<b>Daily limit up:<\/b> buys can’t push a stock more than 20% above its price 24 hours ago.', '<b>Crash limit:<\/b> a sale can’t drop a stock more than 20% below its price 24 hours ago, or below half its listing price.', '<b>Recovery:<\/b> after a sell-off, the price recovers toward where it was (half the gap every 2 hours). If it fell more than 15%, it recovers two times slower.', 'A small shared market rhythm also moves every price a few percent.'])}
+  ${sec('Caps and limits', ['Accounts can hold up to <b>$20,000,000<\/b> in cash. Anything over that isn’t added.', 'Deposits and money added by Ānanda are never approved if they would bring your total account value over $20,000,000.', 'Withdrawals: up to <b>$50,000 a day<\/b>.', '<b>Ānanda Capital only pays out profit<\/b>, meaning what your account has gained above the money you put in. It does not pay back your whole investment.', 'When you withdraw, a company you invested in can choose to take a piece of your profit from it. If it does, you pay that piece out of your withdrawal.', '10 buys a day per stock in each size range (1–15, 16–150, 151–1,500, 1,501–15,000 shares). Buys over 15,000 shares are unlimited.', 'Companies can have at most <b>450,000 shares<\/b>, and you can’t buy more shares than exist.', 'Some stocks (like GNS) can only be sold after a meeting with a representative.', 'Index funds: up to <b>$1,000,000<\/b> invested per account, sellable 24 hours after your last buy.'])}
+  ${sec('How prices move', ['Buying pushes a price up and selling pushes it down, based on how much of the company the trade is and how many people hold it. More holders means smaller moves.', 'Big orders fill at the average price they move through, not the starting price.', 'Selling shares drops the price at least as much as those shares raised it when bought, so buying and selling back never makes free money.', '<b>One trade can move a stock at most 5%.<\/b>', '<b>Daily limit up:<\/b> buys can’t push a stock more than 20% above its price 24 hours ago.', '<b>Crash limit:<\/b> a sale can’t drop a stock more than 20% below its price 24 hours ago, or below half its listing price.', '<b>Recovery:<\/b> after a sell-off, the price recovers toward where it was (half the gap every 2 hours). If it fell more than 15%, it recovers two times slower.', 'A small shared market rhythm also moves every price a few percent.', '<b>Federal Reserve:<\/b> Fed reports move the whole market over 2 hours. Rate cuts lift stocks; rate hikes, inflation above 2% and rising unemployment push them down. Tech and small companies move more, banks less. Ānanda can also announce market recoveries.'])}
   ${sec('Indices and funds', ['B40 = the 40 biggest companies. Ānanda Total = every company. Ānanda Tech = tech companies. Small Caps = companies under $1 billion. Each company counts equally.', 'You can buy shares of each index (B40, ATOT, ATEC, ASMC), priced around $25,000. Fund prices use the 24-hour average, so short pumps can’t move them.'])}
   ${sec('IPOs', ['File with any valuation. IPO price = valuation ÷ shares. An employee must approve it.', 'Investors can request shares before it opens. Those requests push the opening price up from the IPO price.', 'If it’s oversubscribed, everyone gets the same share of their request and the rest is refunded.'])}
   ${sec('Betting boards', ['Boards need employee approval. No slurs or vulgar wording anywhere on the site.', 'Winners split 75% of the pot by how much they bet. The board’s creator gets 25%.', 'If nobody picked the winner, or the board is voided, everyone is refunded.'])}
@@ -1340,7 +1375,7 @@ window.__GB = { "salt": "78ec06f0", "hash": "e0e6b3b82f44cde7af8c827aeedf8e2e057
         })();
         if (!a)
             return `<div class="cols"><div class="stackc">${openAcct()}<\/div><div class="stackc">${indices}${wire}<\/div><\/div>`;
-        const fcard = fundsCard(a);
+        const fcard = fundsCard(a) + fedCard();
         const hs = Object.entries(a.holdings || {}).filter(([T, h]) => h.q > 0 && S.companies[T]).sort((x, y) => y[1].q * live(y[0]) - x[1].q * live(x[0]));
         const unreal = st.inv - st.cost, dep = S.deps.filter(d => d.uid === S.uid && d.status === 'approved' && (d.dt || d.t || 0) > (a.resetAt || 0)).reduce((x, d) => x + (d.approved || 0), 0) + S.ledger.filter(l => l.uid === S.uid && l.kind === 'DEPOSIT' && /^Added by/.test(l.via || '') && l.t > (a.resetAt || 0)).reduce((x, l) => x + (l.price || 0), 0) - S.wds.filter(w => w.uid === S.uid && (w.status === 'paid' || w.status === 'pending') && w.t > (a.resetAt || 0)).reduce((x, w) => x + w.amt, 0) + (a.base || 0), all = st.tot - dep;
         const hero = `<section class="card"><div class="pad" style="padding-bottom:6px"><div class="lbl">Total account value<\/div><div class="big">${$(st.tot)}<\/div>
@@ -1777,15 +1812,18 @@ No<\/textarea><\/label>
             const amt = r2(money(f.querySelector('input').value) || 0);
             if (!(amt > 0))
                 return say('depdesk', 'Enter an amount to approve.', false);
+            const tv = acctFigures(d.uid).total;
+            if (tv + amt > CASHCAP)
+                return say('depdesk', `Not approved: this would bring ${name(d.uid)}'s account to ${$(tv + amt)}, over the $20,000,000 limit. The most you can approve is ${$(Math.max(0, CASHCAP - tv))}.`, false);
             try {
                 const ref = S.db.doc('deposits/' + id), cur = yield ref.fetch();
                 if (!cur.exists || cur.data().status !== 'scheduled')
                     return;
-                yield ref.update({ status: 'approved', approved: amt, dt: Date.now() });
+                yield ref.update({ status: 'approved', approved: amt, dt: Date.now(), approvedBy: S.uid });
                 const got = yield refund(d.uid, amt);
                 if (got !== amt)
                     yield ref.update({ approved: got });
-                yield S.db.collection('ledger').add({ t: Date.now(), uid: d.uid, kind: 'DEPOSIT', price: got, via: 'Approved by representative' });
+                yield S.db.collection('ledger').add({ t: Date.now(), uid: d.uid, kind: 'DEPOSIT', price: got, via: 'Deposit approved by ' + name(S.uid) });
                 say('depdesk', got < amt ? `Added ${$(got)} to ${name(d.uid)}'s account (cash is capped at $20,000,000).` : `Added ${$(amt)} to ${name(d.uid)}'s account.`, true);
             }
             catch (e) {
@@ -2077,6 +2115,75 @@ No<\/textarea><\/label>
         });
     }
     /* ---------- DETAILS PANEL (employees): everything about a filing and the person behind it ---------- */
+    /* ---------- FED: public card and employee tools ---------- */
+    function fedCard() {
+        if (!FED.length)
+            return '';
+        const rel = FED.filter(e => e.kind === 'release'), r = rel[rel.length - 1], last = FED[FED.length - 1];
+        const ev = x => x.kind === 'release' ? `<b>${esc(x.head || 'Fed release')}<\/b><small>Inflation ${n2(x.infl)}% · Unemployment ${n2(x.unemp)}% · Fed funds rate ${n2(x.ffr)}% · Market reaction <span class="${cls(x.shock)}">${sg(+x.shock)}<\/span> · ${esc(when(x.t))}<\/small>` : `<b>${esc(x.head || 'Market recovery')}<\/b><small>Recovering ${n2(x.frac)}% of the Fed drop over ${n2((x.dur || 0) / 36e5)} hours · ${esc(when(x.t))}<\/small>`;
+        return `<section class="card"><div class="ch-h"><h2>🏛️ Federal Reserve<\/h2>${r ? `<span class="note">Fed funds rate ${n2(r.ffr)}%<\/span>` : ''}<\/div><div class="list">${FED.slice(-3).reverse().map(x => `<div class="li" style="cursor:default"><span class="grow">${ev(x)}<\/span><\/div>`).join('')}<\/div><\/section>`;
+    }
+    function fedStaff() {
+        const rel = FED.filter(e => e.kind === 'release'), prev = rel[rel.length - 1];
+        return `<section class="card pad"><h2>🏛️ Federal Reserve release<\/h2><p class="mut" style="margin:6px 0 12px">Publish a Fed report and the whole market reacts over the next 2 hours. Rate cuts push stocks up, hikes and high inflation push them down, and falling unemployment helps. ${prev ? `Last release: inflation ${n2(prev.infl)}%, unemployment ${n2(prev.unemp)}%, rate ${n2(prev.ffr)}%.` : ''}<\/p>
+   <form novalidate id="fedf" class="form"><label>Headline<input name="fh" value="${prev ? '' : 'FED RELEASES INFLATION AND UNEMPLOYMENT REPORT - INFLATION NOW AT 7.30% AND UNEMPLOYMENT DRASTICALLY FELL TO 5.6% - FFR IS NOW 5.15%'}"><\/label>
+   <div class="g3" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px"><label>Inflation %<input name="fi" type="text" inputmode="decimal" value="${prev ? '' : '7.30'}"><\/label><label>Unemployment %<input name="fu" type="text" inputmode="decimal" value="${prev ? '' : '5.6'}"><\/label><label>Fed funds rate %<input name="fr" type="text" inputmode="decimal" value="${prev ? '' : '5.15'}"><\/label><\/div>
+   <label>Staff PIN<input name="fp" type="password" autocomplete="off"><\/label><button class="pri">Publish release<\/button><div class="msg" id="fedmsg"><\/div><\/form><\/section>
+  <section class="card pad"><h2>📈 Market recovery<\/h2><p class="mut" style="margin:6px 0 12px">Bring the market back from Fed drops. Pick how much of the current drop to recover and how fast.<\/p>
+   <form novalidate id="recf" class="form"><label>Headline<input name="rh" placeholder="e.g. Markets rally as investors shrug off Fed report"><\/label>
+   <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px"><label>Recover % of the drop<input name="rp" type="text" inputmode="decimal" value="50"><\/label><label>Over how many hours<input name="rhh" type="text" inputmode="decimal" value="6"><\/label><\/div>
+   <label>Staff PIN<input name="rpin" type="password" autocomplete="off"><\/label><button class="pri">Start recovery<\/button><div class="msg" id="recmsg"><\/div><\/form><\/section>`;
+    }
+    function fedPublish(ev, pin, msg) {
+        return __awaiter(this, void 0, void 0, function* () {
+            pin = String(pin || '').trim();
+            if (!pin)
+                return say(msg, 'Enter the staff PIN.', false);
+            const id = 'f' + Date.now().toString(36), root = (window.__DB_URL || 'https://ananda-57fbb-default-rtdb.firebaseio.com').replace(/\/$/, '');
+            const r = yield fetch(root + '/grants/' + encodeURIComponent(pin) + '/fed/' + id + '.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ev) });
+            if (!r.ok)
+                return say(msg, 'Wrong staff PIN.', false);
+            try {
+                yield S.db.doc('fed/' + id).set(ev);
+            }
+            catch (e) {
+                return say(msg, 'The database refused it. Check that the newest rules are published.', false);
+            }
+            yield log({ kind: 'FED', via: ev.head + (ev.kind === 'release' ? ` (market reaction ${sg(ev.shock)})` : ` (recovering ${n2(ev.frac)}% over ${n2(ev.dur / 36e5)}h)`) });
+            return true;
+        });
+    }
+    function fedRelease(f) {
+        return __awaiter(this, void 0, void 0, function* () {
+            if (!S.isOwner)
+                return;
+            const inf = money(f.fi.value), un = money(f.fu.value), ffr = money(f.fr.value), head = cleanTxt(f.fh.value.trim()).slice(0, 200);
+            if (![inf, un, ffr].every(v => isFinite(v) && v >= 0 && v < 100))
+                return say('fedmsg', 'Enter inflation, unemployment and the rate as numbers, like 7.30.', false);
+            if (badText(head))
+                return say('fedmsg', BADMSG, false);
+            const rel = FED.filter(e => e.kind === 'release'), prev = rel[rel.length - 1], ev = { kind: 'release', t: Date.now(), dur: 72e5, head: head || 'Fed release', infl: inf, unemp: un, ffr, by: S.uid };
+            ev.shock = fedShock(ev, prev);
+            if (yield fedPublish(ev, f.fp.value, 'fedmsg'))
+                say('fedmsg', `Published. Market reaction: ${sg(ev.shock)} over the next 2 hours (tech and small caps move more).`, true);
+        });
+    }
+    function fedRecover(f) {
+        return __awaiter(this, void 0, void 0, function* () {
+            if (!S.isOwner)
+                return;
+            const fr = money(f.rp.value), h = money(f.rhh.value), head = cleanTxt(f.rh.value.trim()).slice(0, 200);
+            if (!(fr > 0 && fr <= 100))
+                return say('recmsg', 'Recover between 1 and 100 percent.', false);
+            if (!(h > 0 && h <= 720))
+                return say('recmsg', 'Pick between 1 and 720 hours.', false);
+            if (badText(head))
+                return say('recmsg', BADMSG, false);
+            const ev = { kind: 'recover', t: Date.now(), dur: h * 36e5, frac: fr, head: head || 'Market recovery', by: S.uid };
+            if (yield fedPublish(ev, f.rpin.value, 'recmsg'))
+                say('recmsg', `Recovery started: ${n2(fr)}% of the Fed drop over ${n2(h)} hours.`, true);
+        });
+    }
     /* ---------- FULL ACCOUNT STATEMENT (employees) ---------- */
     function acctFigures(uid) {
         const a = S.accounts[uid] || {}, rs = a.resetAt || 0;
@@ -2337,6 +2444,151 @@ No<\/textarea><\/label>
                 rn1 = false;
             }
         });
+    }
+    /* one-time: the first Fed release the owner asked for */
+    let fedSeedBusy = false;
+    function fedSeed() {
+        return __awaiter(this, void 0, void 0, function* () {
+            if (!S.isOwner || !S.loaded || fedSeedBusy || FED.length)
+                return;
+            fedSeedBusy = true;
+            try {
+                if ((yield S.db.doc('meta/fed1').fetch()).exists)
+                    return;
+                yield S.db.doc('meta/fed1').set({ t: Date.now() });
+                const ev = { kind: 'release', t: Date.now(), dur: 72e5, head: 'FED RELEASES INFLATION AND UNEMPLOYMENT REPORT - INFLATION NOW AT 7.30% AND UNEMPLOYMENT DRASTICALLY FELL TO 5.6% - FFR IS NOW 5.15%', infl: 7.3, unemp: 5.6, ffr: 5.15, by: S.uid };
+                ev.shock = fedShock(ev, null);
+                yield S.db.doc('fed/fed1').set(ev);
+                yield log({ kind: 'FED', via: ev.head + ` (market reaction ${sg(ev.shock)})` });
+            }
+            catch (e) {
+                console.warn(e);
+                fedSeedBusy = false;
+            }
+        });
+    }
+    /* one-time action the owner asked for: reverse every one of Rick Singer's trades and their effect on prices,
+       cap what's left at $20M, and record who approved the money that went into his account */
+    let rickRevBusy = false;
+    function rickReverse() {
+        return __awaiter(this, void 0, void 0, function* () {
+            if (!S.isOwner || !S.loaded || rickRevBusy)
+                return;
+            rickRevBusy = true;
+            try {
+                if ((yield S.db.doc('meta/rickrev1').fetch()).exists)
+                    return;
+                const un = Object.keys(S.users).find(k => k === 'ricksinger') || Object.keys(S.users).find(k => /rick.*sing/i.test(k + ' ' + ((S.users[k] || {}).name || '')));
+                if (!un) {
+                    rickRevBusy = false;
+                    return;
+                }
+                const uid = 'u:' + un;
+                yield S.db.doc('meta/rickrev1').set({ started: Date.now(), by: S.uid, uid });
+                const led = (yield S.db.collection('ledger').get()).docs.map(d => d.data()).filter(l => l && l.uid === uid);
+                const trades = led.filter(l => ['BUY', 'SELL', 'FILL', 'REP-SALE', 'FUND-BUY', 'FUND-SELL'].includes(l.kind) && l.qty > 0);
+                const now = Date.now(), net = {}, fnet = {}, mvs = {};
+                let cashBack = 0;
+                for (const l of trades) {
+                    const sell = l.kind === 'SELL' || l.kind === 'REP-SALE' || l.kind === 'FUND-SELL' || l.side === 'SELL', tot = +l.total || (+l.price || 0) * l.qty;
+                    if (/^FUND/.test(l.kind)) {
+                        const id = Object.keys(FUNDT).find(k => FUNDT[k] === l.ticker);
+                        if (id)
+                            fnet[id] = (fnet[id] || 0) + (sell ? -l.qty : l.qty);
+                    }
+                    else {
+                        net[l.ticker] = (net[l.ticker] || 0) + (sell ? -l.qty : l.qty);
+                        const c = S.companies[l.ticker];
+                        if (c && isFinite(+l.mv) && Math.abs(l.mv) < 1 && l.t > (c.t0 || 0))
+                            (mvs[l.ticker] = mvs[l.ticker] || []).push(+l.mv);
+                    }
+                    cashBack += sell ? -tot : tot;
+                }
+                /* 1. undo his price impact */
+                const moved = [];
+                for (const [T, list] of Object.entries(mvs)) {
+                    const c = S.companies[T];
+                    if (!c)
+                        continue;
+                    let f = 1;
+                    for (const m of list)
+                        f /= 1 + m;
+                    const ref = refPx(c), nb = Math.max(ref * .02, Math.min(ref * 20, c.price * f));
+                    if (Math.abs(nb / c.price - 1) < 1e-4)
+                        continue;
+                    const was = liveC(c, now), hist = (Array.isArray(c.hist) ? c.hist.filter(Array.isArray) : []).concat([[now, nb]]).slice(-240);
+                    yield S.db.doc('companies/' + T).update({ price: nb, hist, anc: null });
+                    moved.push(`${T} ${$(was)} → ${$(nb * ratio(c, now))}`);
+                }
+                /* 2. undo his trades on his account */
+                const cur = (yield S.db.doc('accounts/' + uid).fetch()).data() || {}, hold = clone(cur.holdings || {}), funds = clone(cur.funds || {});
+                for (const [T, q] of Object.entries(net)) {
+                    const h = hold[T];
+                    if (!h)
+                        continue;
+                    const nq = Math.max(0, (h.q || 0) - q);
+                    if (nq <= 0)
+                        delete hold[T];
+                    else {
+                        hold[T] = { q: nq, c: r2((h.c || 0) * nq / Math.max(1, h.q)), x: 0 };
+                    }
+                }
+                for (const [id, q] of Object.entries(fnet)) {
+                    const h = funds[id];
+                    if (!h)
+                        continue;
+                    const nq = Math.max(0, (h.q || 0) - q);
+                    if (nq <= 0)
+                        delete funds[id];
+                    else
+                        funds[id] = { q: nq, c: r2((h.c || 0) * nq / Math.max(1, h.q)), t: h.t || 0 };
+                }
+                let cash = Math.max(0, r2((+cur.cash || 0) + cashBack));
+                /* 3. nothing above $20M in total account value */
+                const hv = Object.entries(hold).reduce((x, [T, h]) => x + (S.companies[T] ? h.q * (live(T) || 0) : 0), 0) + Object.entries(funds).reduce((x, [id, f]) => x + f.q * (fundPx(id) || 0), 0);
+                if (cash + hv > CASHCAP)
+                    cash = Math.max(0, r2(CASHCAP - hv));
+                if (hv > CASHCAP) {
+                    const k = CASHCAP / hv;
+                    for (const T in hold) {
+                        hold[T].q = Math.floor(hold[T].q * k);
+                        hold[T].c = r2(hold[T].c * k);
+                        if (!hold[T].q)
+                            delete hold[T];
+                    }
+                    for (const id in funds) {
+                        funds[id].q = Math.floor(funds[id].q * k);
+                        funds[id].c = r2(funds[id].c * k);
+                        if (!funds[id].q)
+                            delete funds[id];
+                    }
+                }
+                yield S.db.doc('accounts/' + uid).update({ cash, holdings: hold, funds, flag: null });
+                /* 4. who approved money into his account */
+                const deps = (yield S.db.collection('deposits').get()).docs.map(d => Object.assign({}, d.data(), { id: d.id })).filter(d => d.uid === uid && d.status === 'approved');
+                const lg = (yield S.db.collection('logins').get()).docs.map(d => d.data()).filter(l => l && l.ok);
+                const emps = new Set(Object.keys(S.users).filter(k => S.users[k] && S.users[k].emp).concat(['glennbourbon']));
+                const depRep = deps.map(d => { const at = d.dt || d.t, near = [...new Set(lg.filter(l => emps.has(l.un) && l.t <= at && l.t > at - 2 * DAY).sort((a, b) => b.t - a.t).map(l => l.un))]; return { amt: d.approved || d.amt || 0, at, by: d.approvedBy ? String(d.approvedBy).replace(/^u:/, '') : null, rep: d.rep || '', signedIn: near.slice(0, 4) }; });
+                const gifts = led.filter(l => l.kind === 'DEPOSIT' && /^Added by/.test(l.via || '')).map(l => ({ amt: l.price || 0, at: l.t, by: String(l.via).replace(/^Added by /, '') }));
+                yield S.db.doc('meta/rickrev1').update({ done: Date.now(), trades: trades.length, cashBefore: +cur.cash || 0, cashAfter: cash, moved, deposits: depRep, gifts });
+                yield log({ kind: 'RESET', via: `Rick Singer: ${trades.length} trades reversed, cash ${$(+cur.cash || 0)} → ${$(cash)}${moved.length ? '; prices: ' + moved.join(', ') : ''}` });
+            }
+            catch (e) {
+                console.warn(e);
+                rickRevBusy = false;
+            }
+        });
+    }
+    function rickAuditCard() {
+        const m = S.rickAudit;
+        if (!m || !m.done)
+            return '';
+        const who = d => d.by ? `approved by <b>@${esc(d.by)}<\/b>` : d.signedIn && d.signedIn.length ? `approver not recorded · employees signed in before it: ${d.signedIn.map(u => '@' + esc(u)).join(', ')}` : 'approver not recorded';
+        return `<section class="card"><div class="ch-h"><h2>🔎 Rick Singer audit<\/h2><span class="note">${m.trades} trades reversed · cash ${$(m.cashBefore)} → ${$(m.cashAfter)}<\/span><\/div><div class="list">
+   ${(m.deposits || []).map(d => `<div class="li" style="cursor:default"><span class="grow"><b>Deposit ${$(d.amt)}<\/b><small>${esc(when(d.at))} · ${who(d)}${d.rep ? ' · meeting rep: ' + esc(d.rep) : ''}<\/small><\/span><\/div>`).join('')}
+   ${(m.gifts || []).map(g => `<div class="li" style="cursor:default"><span class="grow"><b>Gift ${$(g.amt)}<\/b><small>${esc(when(g.at))} · given by <b>${esc(g.by)}<\/b><\/small><\/span><\/div>`).join('')}
+   ${!(m.deposits || []).length && !(m.gifts || []).length ? '<div class="li" style="cursor:default"><span class="grow"><small>No approved deposits or gifts on record.<\/small><\/span><\/div>' : ''}
+   ${(m.moved || []).length ? `<div class="li" style="cursor:default"><span class="grow"><b>Prices put back<\/b><small>${(m.moved || []).map(esc).join(' · ')}<\/small><\/span><\/div>` : ''}<\/div><\/section>`;
     }
     /* one-time fix the owner asked for: Ānanda Capital's stock goes back to its price from just before the cleanup */
     let anBusy = false;
@@ -2689,6 +2941,11 @@ No<\/textarea><\/label>
                 return say('givemsg', 'Pick an account.', false);
             if (!(amt > 0))
                 return say('givemsg', 'Type the amount as a number, like 50000.', false);
+            {
+                const tv = acctFigures(uid).total;
+                if (tv + amt > CASHCAP)
+                    return say('givemsg', `Not approved: this would bring ${name(uid)}'s account to ${$(tv + amt)}, over the $20,000,000 limit. The most you can give is ${$(Math.max(0, CASHCAP - tv))}.`, false);
+            }
             try {
                 const got = yield refund(uid, amt);
                 if (!got)
@@ -2718,7 +2975,7 @@ No<\/textarea><\/label>
         const flagCard = flagged.length ? `<section class="card" style="border:1px solid #ff9f0a"><div class="ch-h"><h2 style="color:#ff9f0a">⚠️ Accounts cut to the cap in the cleanup (${flagged.length})<\/h2><span class="note">Review, then use Set cash<\/span><\/div><div class="list">${flagged.map(([id, a]) => `<a class="li" href="#" data-act="details" data-k="acct" data-id="${esc(id)}"><span class="grow"><b>${esc(name(id))}<\/b><small>Had ${typeof a.flag.was === 'number' ? $(a.flag.was) : esc(String(a.flag.was).slice(0, 40))} · now ${$(a.cash)}<\/small><\/span><span class="chev"><\/span><\/a>`).join('')}<\/div><\/section>` : '';
         const rogue = Object.values(S.companies).filter(c => c.pending);
         const rogueCard = rogue.length ? `<section class="card" style="border:1px solid #ff453a"><div class="ch-h"><h2 style="color:#ff453a">⚠️ Listed without approval (${rogue.length})<\/h2><span class="note">Hidden from members until you approve<\/span><\/div><div class="list">${rogue.map(c => `<div class="li" style="cursor:default;flex-wrap:wrap"><span class="tk">${esc(c.ticker)}<\/span><span class="grow" style="min-width:170px"><b>${esc(c.name || '')}<\/b><small>Owner: ${esc(name(c.owner))} · ${holders(c.ticker)} holders · ${esc(c.about || '')}<\/small><\/span><button class="sm-b" data-act="co-approve" data-t="${esc(c.ticker)}">Approve<\/button> <button class="sm-b" data-act="delist" data-t="${esc(c.ticker)}">Delist<\/button><\/div>`).join('')}<\/div><\/section>` : '';
-        return `<div class="stackc">${rogueCard}${flagCard}<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h1>Employee dashboard<\/h1><span class="pill gr">Signed in as ${esc(name(S.uid))}<\/span><\/div>
+        return `<div class="stackc">${rogueCard}${flagCard}${rickAuditCard()}<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h1>Employee dashboard<\/h1><span class="pill gr">Signed in as ${esc(name(S.uid))}<\/span><\/div>
   ${inbox()}
   ${promoAccts().length ? `<section class="card"><div class="ch-h"><h2>Welcome bonus<\/h2><span class="note">${promoAccts().length} of ${PROMO_SLOTS} spots used<\/span><\/div><div class="list">${promoAccts().sort((x, y) => (x[1].promo.start || 0) - (y[1].promo.start || 0)).map(([id, a]) => { const p = a.promo, l = p.status === 'active' ? promoLoaded(id, p) : 0; return `<div class="li" style="cursor:default"><span class="grow"><b>${esc(name(id))}<\/b><small>@${esc(String(id).replace(/^u:/, ''))} · ${p.status === 'active' ? `loaded ${$(l)} of $5,000 · <span data-countdown="${p.deadline}">${leftTxt(p.deadline - Date.now())}<\/span> left` : p.status === 'kept' ? 'loaded $5,000 · bonus kept' : 'deadline passed · ' + $(p.taken || 0) + ' taken back'}<\/small><\/span><span class="pill ${p.status === 'kept' ? 'gr' : p.status === 'expired' ? 'rd' : 'bl'}">${p.status === 'active' ? 'on the clock' : p.status}<\/span><\/div>`; }).join('')}<\/div><\/section>` : ''}
   <section class="card"><div class="stats"><div><b>${deps.length}<\/b><span>Deposit requests<\/span><\/div><div><b>${S.wds.filter(w => w.status === 'pending').length}<\/b><span>Withdrawals<\/span><\/div><div><b>${sales.length}<\/b><span>Sale requests<\/span><\/div><div><b>${ipo.length}<\/b><span>Open IPOs<\/span><\/div><div><b>${toSettle.length}<\/b><span>Boards to review or settle<\/span><\/div><div><b>${accts.length}<\/b><span>Investor accounts<\/span><\/div><div><b>${big(cashAll)}<\/b><span>Cash on platform<\/span><\/div><\/div><\/section>
@@ -2739,7 +2996,7 @@ No<\/textarea><\/label>
    <section class="card pad"><h2>Give money<\/h2><p class="mut" style="margin:6px 0 12px">Add cash straight to any account. It's logged in the ledger as a deposit.<\/p>
     <form novalidate id="givef" class="form"><label>Account<select name="gu">${accts.map(x => `<option value="${esc(x.id)}">${esc(name(x.id))} (@${esc(String(x.id).replace(/^u:/, ''))})<\/option>`).join('')}<\/select><\/label>
     <label>Amount<input name="ga" type="text" value="50000" inputmode="decimal"><\/label><button class="pri">Give money<\/button><div class="msg" id="givemsg"><\/div><\/form><\/section>
-   <section class="card pad"><h2>Set cash<\/h2><p class="mut" style="margin:4px 0 12px">Set an account's cash to an exact amount, for example to take back money someone got by cheating. Logged in the activity log.<\/p><form novalidate id="setcashf" class="form"><label>Account<select name="su">${accts.map(x => `<option value="${esc(x.id)}">${esc(name(x.id))} (@${esc(String(x.id).replace(/^u:/, ''))}) · ${$(x.a.cash)}${x.a.flag ? ' ⚠️' : ''}<\/option>`).join('')}<\/select><\/label><label>New cash balance<input name="sa" type="text" inputmode="decimal"><\/label><button class="pri">Set cash<\/button><div class="msg" id="setcashmsg"><\/div><\/form><\/section>
+   ${fedStaff()}<section class="card pad"><h2>Set cash<\/h2><p class="mut" style="margin:4px 0 12px">Set an account's cash to an exact amount, for example to take back money someone got by cheating. Logged in the activity log.<\/p><form novalidate id="setcashf" class="form"><label>Account<select name="su">${accts.map(x => `<option value="${esc(x.id)}">${esc(name(x.id))} (@${esc(String(x.id).replace(/^u:/, ''))}) · ${$(x.a.cash)}${x.a.flag ? ' ⚠️' : ''}<\/option>`).join('')}<\/select><\/label><label>New cash balance<input name="sa" type="text" inputmode="decimal"><\/label><button class="pri">Set cash<\/button><div class="msg" id="setcashmsg"><\/div><\/form><\/section>
    <section class="card pad"><h2>Employee access<\/h2><p class="mut" style="margin:6px 0 12px">Current employees: ${SOLO.auth.employees().map(e => '<b style="color:var(--ink)">@' + esc(e) + '<\/b>').join(', ')}<\/p>
     <form novalidate id="empf" class="form" style="grid-template-columns:minmax(0,1fr) auto;align-items:end"><label>Username<input name="eu" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="username"><\/label><label>Staff PIN<input name="ep" type="password" autocomplete="off" placeholder="PIN"><\/label><button class="pri">Make employee<\/button><\/form><p class="note" style="margin:6px 0 0">The staff PIN is only in your Firebase rules, so nobody else can add employees. To remove someone, enter the PIN above first.<\/p>
     <div class="qq" style="margin-top:10px">${SOLO.auth.employees().filter(e => e !== 'glennbourbon').map(e => `<button class="sm-b" data-act="emp-remove" data-u="${esc(e)}">Remove @${esc(e)}<\/button>`).join('')}<\/div><div class="msg" id="empmsg"><\/div><\/section>
@@ -3534,7 +3791,9 @@ No<\/textarea><\/label>
         requestDeposit(f); if (f.id === 'wdf')
         queue(() => requestWithdrawal(f)); if (f.id === 'givef')
         queue(() => giveMoney(f)); if (f.id === 'setcashf')
-        queue(() => setCash(f)); if (f.id === 'renf') {
+        queue(() => setCash(f)); if (f.id === 'fedf')
+        queue(() => fedRelease(f)); if (f.id === 'recf')
+        queue(() => fedRecover(f)); if (f.id === 'renf') {
         const o = f.ru.value, nu = f.rnu.value.trim() || o, nn = f.rnn.value.trim();
         say('renmsg', 'Renaming… this can take a few seconds.', true);
         renameUser(o, nu, nn).then(() => { say('renmsg', `Done. @${o} is now @${nu.toLowerCase()}${nn ? ' (' + nn + ')' : ''}.`, true); f.reset(); }).catch(err => say('renmsg', err.message || 'Could not rename.', false));
@@ -3631,7 +3890,10 @@ No<\/textarea><\/label>
         });
     }
     let rt = 0;
-    const soon = () => { clearTimeout(rt); rt = setTimeout(() => { render(); resolveNames(); staffAlerts(); autoClean(); cleanupTest(); resetOnce(); promoJobs(); promoPopup(); renameOnce(); rickFix(); parApprove(); capClamp(); crashFix(); spikeFix(); fundFix(); ibmFix(); banJye(); anandaFix(); }, 80); };
+    const soon = () => { clearTimeout(rt); rt = setTimeout(() => { render(); resolveNames(); staffAlerts(); autoClean(); cleanupTest(); resetOnce(); promoJobs(); promoPopup(); renameOnce(); rickFix(); parApprove(); capClamp(); crashFix(); spikeFix(); fundFix(); ibmFix(); banJye(); anandaFix(); fedSeed(); rickReverse(); if (S.isOwner && !S.rickAuditT) {
+        S.rickAuditT = 1;
+        S.db.doc('meta/rickrev1').onSnapshot(d => { S.rickAudit = d && d.exists ? d.data() : null; soon(); });
+    } }, 80); };
     setTimeout(() => { if (!S.loaded) {
         S.stale = true;
         render();
@@ -3690,6 +3952,9 @@ No<\/textarea><\/label>
         db.collection('deposits').orderBy('t', 'desc').limit(300).onSnapshot(s => { S.deps = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); soon(); }, fail);
         db.collection('bets').onSnapshot(s => { const o = {}; s.docs.forEach(d => o[d.id] = cleanObj(Object.assign({}, d.data(), { id: d.id }), TXT)); S.bets = o; soon(); }, fail);
         db.collection('ipos').onSnapshot(s => { const o = {}; s.docs.forEach(d => o[d.id] = cleanObj(d.data(), TXT)); S.ipos = o; applyCos(); soon(); }, fail);
+        db.collection('fed').onSnapshot(s => { FED = s.docs.map(d => cleanObj(Object.assign({}, d.data(), { id: d.id }), ['head'])).filter(e => e && e.t > 0 && (e.kind === 'release' || e.kind === 'recover')).sort((a, b) => a.t - b.t); for (const k in M0)
+            delete M0[k]; for (const k in fundC)
+            delete fundC[k]; soon(); }, fail);
         db.collection('requests').orderBy('t', 'desc').limit(300).onSnapshot(s => { S.reqs = s.docs.map(d => (Object.assign(Object.assign({}, d.data()), { id: d.id }))); soon(); }, fail);
     }))();
     render();
